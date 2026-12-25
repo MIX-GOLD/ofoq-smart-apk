@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="54dp"
+    android:layout_height="50dp"
+    android:layout_marginEnd="4dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:layoutDirection="ltr">
+
+    <FrameLayout
+        android:id="@+id/tabItemContainer"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_tab_circle_inactive"
+        android:clickable="true"
+        android:focusable="true">
+
+        <FrameLayout
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_circle_white_badge">
+
+            <ImageView
+                android:id="@+id/ivTabFavicon"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:layout_gravity="center"
+                android:contentDescription="أيقونة الموقع"
+                android:scaleType="fitCenter"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvTabInitial"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="G"
+                android:textColor="#18181B"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+    </FrameLayout>
+
+    <ImageButton
+        android:id="@+id/btnTabClose"
+        android:layout_width="17dp"
+        android:layout_height="17dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="1dp"
+        android:layout_marginEnd="1dp"
+        android:background="@drawable/bg_tab_close_white"
+        android:contentDescription="إغلاق التبويب"
+        android:elevation="4dp"
+        android:padding="3.5dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_close_dark"
+        android:visibility="gone" />
+
+    <View
+        android:id="@+id/viewTabGroupDot"
+        android:layout_width="10dp"
+        android:layout_height="10dp"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="2dp"
+        android:background="@drawable/bg_tab_group_dot"
+        android:visibility="gone" />
+
+</FrameLayout>

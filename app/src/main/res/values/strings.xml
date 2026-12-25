@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">أفق للصور</string>
+    <string name="ofoq_keyboard_accessibility_name">Ofoq Keyboard Tapper</string>
+    <string name="ofoq_keyboard_accessibility_description">Uses the visible on-screen keyboard only to tap the individual letters of a title that you asked OfoqSmart to type. It does not collect, store, or transmit screen content.</string>
+</resources>

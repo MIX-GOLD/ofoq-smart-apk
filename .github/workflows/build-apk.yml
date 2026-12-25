@@ -1,0 +1,145 @@
+name: Build OfoqSmart APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack OfoqSmart-Android.zip if present
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "OfoqSmart-Android.zip" ] && [ ! -f "settings.gradle.kts" ]; then
+            echo "Extracting OfoqSmart-Android.zip..."
+            unzip -o OfoqSmart-Android.zip
+          fi
+          if [ ! -f "settings.gradle.kts" ] || [ ! -f "app/build.gradle.kts" ]; then
+            echo "::error::Missing Gradle project files (settings.gradle.kts / app/build.gradle.kts). Upload OfoqSmart-Android.zip or extract the project files to the repository root."
+            exit 1
+          fi
+
+      - name: Verify Android SDK and accept licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            echo "::error::Android SDK directory not found in ANDROID_HOME or ANDROID_SDK_ROOT."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          mkdir -p "$SDK_DIR/licenses"
+          grep -q "24333f8a63b6825ea9c5514f83c2829b004d1fee" "$SDK_DIR/licenses/android-sdk-license" 2>/dev/null || printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n" >> "$SDK_DIR/licenses/android-sdk-license"
+          echo "Using Android SDK: $SDK_DIR"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Restore debug keystore or decode stable keystore secret
+        shell: bash
+        env:
+          OFOQ_KEYSTORE_BASE64: ${{ secrets.OFOQ_KEYSTORE_BASE64 }}
+          OFOQ_KEYSTORE_PASSWORD: ${{ secrets.OFOQ_KEYSTORE_PASSWORD }}
+          OFOQ_KEY_ALIAS: ${{ secrets.OFOQ_KEY_ALIAS }}
+          OFOQ_KEY_PASSWORD: ${{ secrets.OFOQ_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$OFOQ_KEYSTORE_BASE64" ]; then
+            if [ -z "$OFOQ_KEYSTORE_PASSWORD" ] || [ -z "$OFOQ_KEY_ALIAS" ] || [ -z "$OFOQ_KEY_PASSWORD" ]; then
+              echo "::error::OFOQ_KEYSTORE_BASE64 is set, but one or more signing secrets (OFOQ_KEYSTORE_PASSWORD, OFOQ_KEY_ALIAS, OFOQ_KEY_PASSWORD) are missing."
+              exit 1
+            fi
+            mkdir -p "$HOME/.android"
+            echo "$OFOQ_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/ofoq-stable.jks"
+            if [ ! -s "$HOME/.android/ofoq-stable.jks" ]; then
+              echo "::error::Decoded keystore file is empty. Check OFOQ_KEYSTORE_BASE64."
+              exit 1
+            fi
+            echo "OFOQ_KEYSTORE_PATH=$HOME/.android/ofoq-stable.jks" >> "$GITHUB_ENV"
+            echo "Configured stable signing keystore."
+          else
+            echo "No OFOQ_KEYSTORE_BASE64 secret set; using cached debug keystore."
+          fi
+
+      - name: Cache Android Debug Keystore for Consistent Updates
+        if: env.OFOQ_KEYSTORE_PATH == ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ofoq-smart-debug-keystore-v1
+
+      - name: Build Debug APK
+        env:
+          OFOQ_KEYSTORE_PASSWORD: ${{ secrets.OFOQ_KEYSTORE_PASSWORD }}
+          OFOQ_KEY_ALIAS: ${{ secrets.OFOQ_KEY_ALIAS }}
+          OFOQ_KEY_PASSWORD: ${{ secrets.OFOQ_KEY_PASSWORD }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK and export versioned copy
+        id: verify_apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_VER="app/build/outputs/apk/debug/OfoqSmart-v3.0.0.apk"
+          if [ ! -s "$APK_SRC" ]; then
+            echo "::error::Expected APK not found or empty at $APK_SRC"
+            exit 1
+          fi
+          cp "$APK_SRC" "$APK_VER"
+          APK_SIZE=$(du -h "$APK_VER" | awk '{print $1}')
+          APK_SHA=$(sha256sum "$APK_VER" | awk '{print $1}')
+          {
+            echo "### OfoqSmart APK Build Succeeded"
+            printf -- '- **Artifact:** `OfoqSmart-APK`\n'
+            printf -- '- **File:** `OfoqSmart-v3.0.0.apk` (%s)\n' "$APK_SIZE"
+            printf -- '- **Package:** `com.ofoq.imagedownloader`\n'
+            printf -- '- **Version:** `3.0.0` (run #`%s`)\n' "${GITHUB_RUN_NUMBER:-local}"
+            printf -- '- **SHA-256:** `%s`\n' "$APK_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -n "$AAPT2" ]; then
+            BADGING=$("$AAPT2" dump badging "$APK_VER" | head -n 3 || true)
+            {
+              printf -- '```\n'
+              printf -- '%s\n' "$BADGING"
+              printf -- '```\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OfoqSmart-APK
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/OfoqSmart-v3.0.0.apk
+
+      - name: Report build failure summary
+        if: failure()
+        shell: bash
+        run: |
+          echo "### OfoqSmart APK Build Failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Check the **Build Debug APK** or **Verify** step logs above for the exact Gradle/Kotlin/SDK error." >> "$GITHUB_STEP_SUMMARY"

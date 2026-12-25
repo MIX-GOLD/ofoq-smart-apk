@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ofoq_bg">#0B0D13</color>
+    <color name="ofoq_surface">#12141C</color>
+    <color name="ofoq_card">#1B1F2C</color>
+    <color name="ofoq_primary">#2563EB</color>
+    <color name="ofoq_accent">#38BDF8</color>
+    <color name="ofoq_text">#F4F4F5</color>
+    <color name="ofoq_muted">#94A3B8</color>
+</resources>

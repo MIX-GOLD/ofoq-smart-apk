@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OfoqSmart" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ofoq_primary</item>
+        <item name="colorSecondary">@color/ofoq_accent</item>
+        <item name="android:windowBackground">@color/ofoq_bg</item>
+        <item name="android:statusBarColor">@color/ofoq_surface</item>
+        <item name="android:navigationBarColor">@color/ofoq_surface</item>
+    </style>
+</resources>

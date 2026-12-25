@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_menu_surface"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:paddingBottom="10dp">
+
+    <!-- Top Circular Action Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="14dp">
+
+        <ImageButton
+            android:id="@+id/btnMenuReload"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginHorizontal="5dp"
+            android:background="@drawable/bg_menu_circle_btn"
+            android:contentDescription="إعادة تحميل"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_refresh" />
+
+        <ImageButton
+            android:id="@+id/btnMenuDownloadPage"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginHorizontal="5dp"
+            android:background="@drawable/bg_menu_circle_btn"
+            android:contentDescription="تنزيل الصور"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_download" />
+
+        <ImageButton
+            android:id="@+id/btnMenuBookmark"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginHorizontal="5dp"
+            android:background="@drawable/bg_menu_circle_btn"
+            android:contentDescription="إضافة للإشارات المرجعية"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_bookmark" />
+
+        <ImageButton
+            android:id="@+id/btnMenuForward"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginHorizontal="5dp"
+            android:background="@drawable/bg_menu_circle_btn"
+            android:contentDescription="تقدم"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_arrow_forward_web" />
+
+        <ImageButton
+            android:id="@+id/btnMenuBack"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginHorizontal="5dp"
+            android:background="@drawable/bg_menu_circle_btn"
+            android:contentDescription="رجوع"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_arrow_back_web" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#363945" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxHeight="460dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingVertical="6dp">
+
+            <TextView
+                android:id="@+id/menuItemNewTab"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_plus"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="علامة تبويب جديدة"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemIncognito"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_incognito"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="علامة تبويب للتصفّح المتخفي"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemMoveToGroup"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_tab_group_add"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="نقل علامة التبويب إلى المجموعة"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="4dp"
+                android:background="#363945" />
+
+            <TextView
+                android:id="@+id/menuItemHistory"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_history_top"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="السجل"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemFreeimageUploads"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_download"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="سجل رفع Freeimage وروابط الصور"
+                android:textColor="#67E8F9"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemClearData"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_trash"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="حذف بيانات التصفّح"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemSiteControls"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_sliders"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="عناصر التحكّم في الموقع"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemAiAutoClean"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_ai_sparkle"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="التلقائي AI لإزالة الصور المحذوفة"
+                android:textColor="#6EE7B7"
+                android:textSize="14sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="4dp"
+                android:background="#363945" />
+
+            <TextView
+                android:id="@+id/menuItemDownloads"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="عمليات التنزيل"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemBookmarks"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_bookmark"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="الإشارات المرجعية"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemRecentTabs"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_recent_tabs"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="علامات التبويب الأخيرة"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="4dp"
+                android:background="#363945" />
+
+            <TextView
+                android:id="@+id/menuItemShare"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_share"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="مشاركة..."
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemFindInPage"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_find_in_page"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="البحث في الصفحة"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemKeyboardSetup"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_settings"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="إعداد النقر والكيبورد الإنجليزي"
+                android:textColor="#67E8F9"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuItemSettings"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableStart="@drawable/ic_settings"
+                android:drawablePadding="14dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="الإعدادات ومعلومات التطبيق"
+                android:textColor="#F4F4F5"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

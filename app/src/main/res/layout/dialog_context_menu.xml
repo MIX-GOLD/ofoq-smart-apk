@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_menu_surface"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:paddingBottom="10dp">
+
+    <!-- Header Thumbnail + Title + URL -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="14dp">
+
+        <ImageView
+            android:id="@+id/ivCtxThumb"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_marginEnd="12dp"
+            android:background="@drawable/bg_switcher_tile"
+            android:contentDescription="معاينة"
+            android:scaleType="centerCrop" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvCtxTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="عنصر الصفحة"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvCtxUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="https://..."
+                android:textColor="#9CA3AF"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnCtxClose"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="إغلاق"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#363945" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxHeight="440dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingVertical="4dp">
+
+            <LinearLayout
+                android:id="@+id/ctxLinkSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/ctxOpenNewTab"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="الفتح في علامة تبويب جديدة"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxOpenInGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="الفتح في علامة تبويب جديدة في مجموعة"
+                    android:textColor="#A8C7FA"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxOpenIncognito"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="فتح في علامة تبويب تصفّح متخفي"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxPreviewPage"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="معاينة الصفحة"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxCopyLink"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="نسخ عنوان الرابط"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxDownloadLink"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="تنزيل الرابط"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxShareLink"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="مشاركة الرابط"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/ctxDivider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="4dp"
+                android:background="#363945" />
+
+            <LinearLayout
+                android:id="@+id/ctxImageSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/ctxOpenImageTab"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="فتح الصورة بعلامة تبويب جديدة"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxPreviewImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="معاينة الصورة"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxCopyImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="نسخ الصورة"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxDownloadImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="تنزيل الصورة"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/ctxSearchLens"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="18dp"
+                    android:text="البحث في الصور عبر عدسة Google"
+                    android:textColor="#A8C7FA"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

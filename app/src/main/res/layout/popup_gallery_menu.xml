@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="235dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_gallery_popup_card"
+    android:elevation="12dp"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:paddingVertical="8dp">
+
+    <LinearLayout
+        android:id="@+id/rowMenuSelectAll"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="تحديد الكل"
+            android:src="@drawable/ic_select_all_checks" />
+
+        <TextView
+            android:id="@+id/tvMenuSelectAll"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="start|center_vertical"
+            android:text="تحديد الكل"
+            android:textColor="#F4F4F5"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/rowMenuRangeMode"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="وضع تحديد النطاق"
+            android:src="@drawable/ic_layers_range" />
+
+        <TextView
+            android:id="@+id/tvMenuRangeMode"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="start|center_vertical"
+            android:text="وضع تحديد النطاق"
+            android:textColor="#F4F4F5"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/rowMenuLayoutToggle"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp">
+
+        <ImageView
+            android:id="@+id/ivMenuLayoutIcon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="تبديل العرض"
+            android:src="@drawable/ic_layout_staggered" />
+
+        <TextView
+            android:id="@+id/tvMenuLayoutToggle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="start|center_vertical"
+            android:text="متدرج"
+            android:textColor="#F4F4F5"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/rowMenuColumnSize"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="حجم العمود"
+            android:src="@drawable/ic_column_size" />
+
+        <TextView
+            android:id="@+id/tvMenuColumnSize"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="start|center_vertical"
+            android:text="حجم العمود"
+            android:textColor="#F4F4F5"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/rowMenuColumnOptions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#17181E"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone">
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnColOpt2"
+            android:layout_width="40dp"
+            android:layout_height="34dp"
+            android:layout_marginHorizontal="4dp"
+            android:background="@drawable/bg_dark_chip"
+            android:minWidth="0dp"
+            android:text="2"
+            android:textAllCaps="false"
+            android:textColor="#F4F4F5"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnColOpt3"
+            android:layout_width="40dp"
+            android:layout_height="34dp"
+            android:layout_marginHorizontal="4dp"
+            android:background="@drawable/bg_dark_chip"
+            android:minWidth="0dp"
+            android:text="3"
+            android:textAllCaps="false"
+            android:textColor="#F4F4F5"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnColOpt4"
+            android:layout_width="40dp"
+            android:layout_height="34dp"
+            android:layout_marginHorizontal="4dp"
+            android:background="@drawable/bg_dark_chip"
+            android:minWidth="0dp"
+            android:text="4"
+            android:textAllCaps="false"
+            android:textColor="#F4F4F5"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnColOpt5"
+            android:layout_width="40dp"
+            android:layout_height="34dp"
+            android:layout_marginHorizontal="4dp"
+            android:background="@drawable/bg_dark_chip"
+            android:minWidth="0dp"
+            android:text="5"
+            android:textAllCaps="false"
+            android:textColor="#F4F4F5"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/rowMenuReportUrl"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="الإبلاغ عن الرابط"
+            android:src="@drawable/ic_report_bubble" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="start|center_vertical"
+            android:text="الإبلاغ عن الرابط"
+            android:textColor="#F4F4F5"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

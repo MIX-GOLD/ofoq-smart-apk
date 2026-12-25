@@ -1,0 +1,274 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#15161D"
+    android:layoutDirection="rtl"
+    android:orientation="vertical">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:background="#15161D">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btnOptionsBack"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="رجوع"
+                android:src="@drawable/ic_back" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="خيار التحميل"
+                android:textColor="#C084FC"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <RadioGroup
+            android:id="@+id/rgPriorityMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp">
+
+            <RadioButton
+                android:id="@+id/rbPriorityOrder"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="أولوية ترتيب الصور"
+                android:textColor="#E4E4E7"
+                android:textSize="13sp" />
+
+            <RadioButton
+                android:id="@+id/rbPrioritySpeed"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="أولوية سرعة التحميل"
+                android:textColor="#E4E4E7"
+                android:textSize="13sp" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="اسم الملف"
+            android:textColor="#C084FC"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <RadioButton
+            android:id="@+id/rbNameDefault"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="افتراضي"
+            android:textColor="#F4F4F5"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tvPreviewDefault"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="28dp"
+            android:text="202612142113441.jpg ..."
+            android:textColor="#9CA3AF"
+            android:textSize="11sp" />
+
+        <RadioButton
+            android:id="@+id/rbNameOriginal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="أصلي (مطابق لصورة الموقع)"
+            android:textColor="#F4F4F5"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tvPreviewOriginal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="28dp"
+            android:text="p0_master1200.jpg"
+            android:textColor="#9CA3AF"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rbNameCustom"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="مخصص"
+                android:textColor="#F4F4F5"
+                android:textSize="13sp" />
+
+            <ImageButton
+                android:id="@+id/btnEditCustomName"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="تعديل مخصص"
+                android:src="@drawable/ic_pencil_cyan" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvPreviewCustom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="28dp"
+            android:text="prefix1.jpg"
+            android:textColor="#9CA3AF"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rbNameTemplate"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="قالب {site}{date}{n}"
+                android:textColor="#F4F4F5"
+                android:textSize="13sp" />
+
+            <ImageButton
+                android:id="@+id/btnEditTemplateName"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="تعديل القالب"
+                android:src="@drawable/ic_pencil_cyan" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvPreviewTemplate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="28dp"
+            android:text="www.pixiv.net_20261214_1.jpg"
+            android:textColor="#9CA3AF"
+            android:textSize="11sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="امتداد الملف (png .jpg .webp .gif.)"
+            android:textColor="#C084FC"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/rgOutputExt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp">
+
+            <RadioButton
+                android:id="@+id/rbExtOriginal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="أصلي (مطابق لصورة الموقع)"
+                android:textColor="#F4F4F5"
+                android:textSize="13sp" />
+
+            <RadioButton
+                android:id="@+id/rbExtJpg"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="JPG"
+                android:textColor="#F4F4F5"
+                android:textSize="13sp" />
+
+            <RadioButton
+                android:id="@+id/rbExtPng"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="PNG"
+                android:textColor="#F4F4F5"
+                android:textSize="13sp" />
+
+            <RadioButton
+                android:id="@+id/rbExtWebp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="WebP"
+                android:textColor="#F4F4F5"
+                android:textSize="13sp" />
+        </RadioGroup>
+
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#15161D"
+        android:elevation="8dp"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="0dp"
+            android:orientation="horizontal">
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnOptionsChooseFolder"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_gradient_download"
+                android:text="اختيار مجلد الحفظ"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnOptionsZip"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_dark_chip"
+                android:minWidth="0dp"
+                android:paddingHorizontal="14dp"
+                android:text="تحميل ZIP"
+                android:textAllCaps="false"
+                android:textColor="#F4F4F5"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

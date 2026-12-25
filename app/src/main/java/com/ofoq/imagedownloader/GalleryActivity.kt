@@ -1,0 +1,2967 @@
+package com.ofoq.imagedownloader
+
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.GridLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
+
+class GalleryActivity : AppCompatActivity() {
+    companion object {
+        const val EXTRA_AUTO_SELECT_AND_OPEN_OPTIONS = "extra_auto_select_and_open_options"
+    }
+
+    private val selectedUrls = linkedSetOf<String>()
+    private val dimensionsMap = hashMapOf<String, Pair<Int, Int>>()
+    private val sizeBytesMap = hashMapOf<String, Int>()
+    private val formatMap = hashMapOf<String, String>()
+    private val failedUrls = hashSetOf<String>()
+    private val loadedUrls = hashSetOf<String>()
+    private val originalIndexMap = hashMapOf<String, Int>()
+
+    private var selectedFormat = "original"
+    private var hideAdsAndIcons = true
+    private var removeDuplicates = false
+    private var duplicateQualityMode = "best"
+    private var detectedDuplicateCount = 0
+    private var minWidthPx = 200
+    private var minHeightPx = 200
+    private var sortKey = "order2"
+    private var sortDirection = "asc"
+    private var activeUrlToken = "ALL"
+    private val allowedExtensions = linkedSetOf("jpg", "png", "webp", "gif", "avif")
+
+    private var rangeMode = false
+    private var rangeAnchorIndex: Int? = null
+    private var spanColumns = 2
+    private var isStaggeredLayout = false
+
+    private var priorityMode = "speed"
+    private var filenameRule = "default"
+    private var customPrefix = "prefix"
+    private var customStartNum = 1
+    private var customZeroPad = false
+    private var filenameTemplate = "{site}_{date}_{n}"
+
+    private var allImages: List<String> = emptyList()
+    private var visibleImages: List<String> = emptyList()
+    private lateinit var pageUrl: String
+    private lateinit var pageTitle: String
+    private lateinit var rvGallery: RecyclerView
+    private lateinit var adapter: GalleryAdapter
+    private lateinit var btnDownloadSelected: Button
+    private lateinit var btnSelectAll: Button
+    private lateinit var btnRangeSelect: ImageButton
+    private lateinit var swGalleryDedupe: Switch
+    private lateinit var tvGalleryDedupeCount: TextView
+    private lateinit var btnGalleryDedupeBest: Button
+    private lateinit var btnGalleryDedupeLowest: Button
+    private lateinit var tvTitle: TextView
+    private lateinit var tvStats: TextView
+    private lateinit var tvRetryFailed: TextView
+    private lateinit var deepScanOverlay: View
+    private lateinit var pbGalleryDeepRing: ProgressBar
+    private lateinit var tvGalleryDeepPct: TextView
+    private lateinit var tvGalleryDeepLabel: TextView
+    private lateinit var btnAiTags: TextView
+    private lateinit var btnGalleryAiAuto: TextView
+
+    private val galleryAiFabAnimators = mutableListOf<ObjectAnimator>()
+    private var aiAutoSaveInProgress = false
+    private val deepRingHandler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newFixedThreadPool(4)
+    private val autoDownloadHandler = Handler(Looper.getMainLooper())
+
+    private var autoSelectAndOpenOptionsPending = false
+    private var autoSelectAndOpenOptionsStarted = false
+    private var humanAutoSelectionTargets: List<String> = emptyList()
+    private var humanAutoSelectionIndex = 0
+    private var humanAutoSelectionTask: Runnable? = null
+    private var humanAutoSelectionRunning = false
+
+    private var aiSuggestedPixivTitle = ""
+    private var aiSuggestedPixivTags: List<String> = emptyList()
+    private var aiVisionTags: List<String> = emptyList()
+    private var pixivSourceTags: List<String> = emptyList()
+    private var aiVisionModel = ""
+    private var aiVisionError = ""
+    private var aiSuggestedFilenamePrefix = ""
+    private var aiAutoFilenameEditorPending = false
+    private var aiAutoFilenameEditorOpened = false
+    private var aiAutoTagsFileName = ""
+    private var activeAutoNameEditor: AlertDialog? = null
+    private var pendingAutoKeyboardText = ""
+    private var autoKeyboardTypingStarted = false
+    private var accessibilityPromptShown = false
+    private var keyboardServiceStartRetries = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_gallery)
+
+        autoSelectAndOpenOptionsPending = intent.getBooleanExtra(
+            EXTRA_AUTO_SELECT_AND_OPEN_OPTIONS,
+            false
+        )
+        if (autoSelectAndOpenOptionsPending) {
+            AppSessionData.aiAutoTaskRunning = true
+        }
+
+        allImages = AppSessionData.pendingImages.toList()
+        allImages.forEachIndexed { idx, url -> originalIndexMap[url] = idx + 1 }
+        pageUrl = AppSessionData.pendingPageUrl
+        pageTitle = AppSessionData.pendingPageTitle
+        selectedFormat = AppSettingsStore.getDefaultFormat(this)
+        loadSavedGalleryPrefs()
+
+        findViewById<ImageButton>(R.id.btnGalleryBack).setOnClickListener { finish() }
+        tvTitle = findViewById(R.id.tvGalleryTitle)
+        tvStats = findViewById(R.id.tvGalleryStats)
+        tvRetryFailed = findViewById(R.id.tvRetryFailed)
+        btnDownloadSelected = findViewById(R.id.btnDownloadSelected)
+        btnSelectAll = findViewById(R.id.btnSelectAll)
+        btnRangeSelect = findViewById(R.id.btnRangeSelect)
+        swGalleryDedupe = findViewById(R.id.swGalleryDedupe)
+        tvGalleryDedupeCount = findViewById(R.id.tvGalleryDedupeCount)
+        btnGalleryDedupeBest = findViewById(R.id.btnGalleryDedupeBest)
+        btnGalleryDedupeLowest = findViewById(R.id.btnGalleryDedupeLowest)
+        deepScanOverlay = findViewById(R.id.deepScanOverlay)
+        pbGalleryDeepRing = findViewById(R.id.pbGalleryDeepRing)
+        tvGalleryDeepPct = findViewById(R.id.tvGalleryDeepPct)
+        tvGalleryDeepLabel = findViewById(R.id.tvGalleryDeepLabel)
+        btnAiTags = findViewById(R.id.btnAiTags)
+        btnAiTags.visibility = View.GONE
+        btnAiTags.setOnClickListener { showAiSuggestedTagsDialog() }
+
+        btnGalleryAiAuto = findViewById(R.id.btnGalleryAiAuto)
+        btnGalleryAiAuto.setOnClickListener { toggleGalleryAiAutoFlow() }
+        btnGalleryAiAuto.contentDescription = "تشغيل AI Auto"
+        refreshGalleryAiAutoButton()
+        startGalleryAiFabAnimation()
+
+        rvGallery = findViewById(R.id.rvGallery)
+        adapter = GalleryAdapter()
+        rvGallery.adapter = adapter
+        applyGalleryLayoutManager()
+
+        swGalleryDedupe.isChecked = removeDuplicates
+        swGalleryDedupe.setOnCheckedChangeListener { _, isChecked ->
+            if (removeDuplicates != isChecked) {
+                removeDuplicates = isChecked
+                saveGalleryPrefs()
+                rebuildVisibleList()
+            }
+        }
+        btnGalleryDedupeBest.setOnClickListener {
+            removeDuplicates = true
+            duplicateQualityMode = "best"
+            saveGalleryPrefs()
+            rebuildVisibleList()
+        }
+        btnGalleryDedupeLowest.setOnClickListener {
+            removeDuplicates = true
+            duplicateQualityMode = "lowest"
+            saveGalleryPrefs()
+            rebuildVisibleList()
+        }
+
+        btnRangeSelect.setOnClickListener { toggleRangeMode() }
+        findViewById<ImageButton>(R.id.btnGalleryFilter).setOnClickListener { showFilterBottomDialog() }
+        findViewById<ImageButton>(R.id.btnGalleryMore).setOnClickListener { anchor -> showOverflowMenu(anchor) }
+
+        tvRetryFailed.setOnClickListener {
+            failedUrls.clear()
+            adapter.notifyDataSetChanged()
+            updateStatsUi()
+        }
+
+        btnSelectAll.setOnClickListener {
+            if (visibleImages.isEmpty()) return@setOnClickListener
+            val allVisibleSelected = visibleImages.all { selectedUrls.contains(it) }
+            if (allVisibleSelected) {
+                selectedUrls.removeAll(visibleImages.toSet())
+            } else {
+                selectedUrls.addAll(visibleImages)
+            }
+            adapter.notifyDataSetChanged()
+            updateSelectionUi()
+        }
+
+        btnDownloadSelected.setOnClickListener {
+            val activeSelected = visibleImages.filter { selectedUrls.contains(it) }
+            if (activeSelected.isEmpty()) {
+                Toast.makeText(this, "اختر صورة واحدة على الأقل", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            showDownloadOptionsDialog(activeSelected)
+        }
+
+        findViewById<Button>(R.id.btnDownloadZip).setOnClickListener {
+            val activeSelected = visibleImages.filter { selectedUrls.contains(it) }
+            val targets = if (activeSelected.isNotEmpty()) activeSelected else visibleImages
+            if (targets.isEmpty()) return@setOnClickListener
+            runSaveZip(targets)
+        }
+
+        AppSessionData.liveScanListener = {
+            runOnUiThread { syncFromLiveSession() }
+        }
+
+        syncFromLiveSession()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshGalleryAiAutoButton()
+        if (pendingAutoKeyboardText.isNotBlank()) {
+            autoDownloadHandler.postDelayed({ tryStartPendingKeyboardTyping() }, 650L)
+        }
+    }
+
+    override fun onPause() {
+        saveGalleryPrefs()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        saveGalleryPrefs()
+        if (isFinishing) {
+            AppSessionData.galleryAiAutoActive = false
+            if (isGalleryAiAutoFlowActive() && !AppSessionData.pendingFreeimageAutoUpload) {
+                AppSessionData.aiAutoTaskRunning = false
+            }
+            worker.shutdownNow()
+        }
+        AppSessionData.liveScanListener = null
+        deepRingHandler.removeCallbacksAndMessages(null)
+        autoDownloadHandler.removeCallbacksAndMessages(null)
+        galleryAiFabAnimators.forEach { it.cancel() }
+        galleryAiFabAnimators.clear()
+        humanAutoSelectionRunning = false
+        humanAutoSelectionTask = null
+        KeyboardTapAccessibilityService.cancelTyping()
+        activeAutoNameEditor = null
+        pendingAutoKeyboardText = ""
+        super.onDestroy()
+    }
+
+    private fun loadSavedGalleryPrefs() {
+        val saved = AppSettingsStore.getGalleryPrefs(this)
+        hideAdsAndIcons = saved.hideAdsAndIcons
+        removeDuplicates = saved.removeDuplicates
+        duplicateQualityMode = saved.duplicateQualityMode
+        minWidthPx = saved.minWidthPx
+        minHeightPx = saved.minHeightPx
+        sortKey = saved.sortKey
+        sortDirection = saved.sortDirection
+        allowedExtensions.clear()
+        allowedExtensions.addAll(saved.allowedExtensions)
+        spanColumns = saved.spanColumns
+        isStaggeredLayout = saved.isStaggeredLayout
+        priorityMode = saved.priorityMode
+        filenameRule = saved.filenameRule
+        customPrefix = saved.customPrefix
+        customStartNum = saved.customStartNum
+        customZeroPad = saved.customZeroPad
+        filenameTemplate = saved.filenameTemplate
+    }
+
+    private fun saveGalleryPrefs() {
+        AppSettingsStore.saveGalleryPrefs(
+            this,
+            AppSettingsStore.GalleryPrefs(
+                hideAdsAndIcons = hideAdsAndIcons,
+                removeDuplicates = removeDuplicates,
+                duplicateQualityMode = duplicateQualityMode,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                sortKey = sortKey,
+                sortDirection = sortDirection,
+                allowedExtensions = allowedExtensions.toList(),
+                spanColumns = spanColumns,
+                isStaggeredLayout = isStaggeredLayout,
+                priorityMode = priorityMode,
+                filenameRule = filenameRule,
+                customPrefix = customPrefix,
+                customStartNum = customStartNum,
+                customZeroPad = customZeroPad,
+                filenameTemplate = filenameTemplate
+            )
+        )
+    }
+
+    private fun syncFromLiveSession() {
+        val incoming = AppSessionData.pendingImages.toList()
+        if (incoming.size != allImages.size || incoming != allImages) {
+            allImages = incoming
+            allImages.forEachIndexed { idx, url ->
+                if (!originalIndexMap.containsKey(url)) {
+                    originalIndexMap[url] = idx + 1
+                }
+            }
+        }
+        rebuildVisibleList()
+        updateStatsUi()
+        updateDeepScanRingUi()
+        maybeStartAutoSelectAndOpenOptions()
+    }
+
+    private fun isGalleryAiAutoFlowActive(): Boolean =
+        autoSelectAndOpenOptionsPending ||
+            autoSelectAndOpenOptionsStarted ||
+            aiAutoSaveInProgress ||
+            AppSessionData.aiAutoTaskRunning
+
+    private fun refreshGalleryAiAutoButton() {
+        if (!::btnGalleryAiAuto.isInitialized) return
+        val galleryActive = isGalleryAiAutoFlowActive()
+        val browserCleanerActive = AppSettingsStore.isAiAutoCleanEnabled(this)
+        AppSessionData.galleryAiAutoActive = galleryActive
+        AppSessionData.browserAiAutoActive = browserCleanerActive
+        val active = galleryActive || browserCleanerActive || AppSessionData.aiAutoTaskRunning
+        btnGalleryAiAuto.text = "AI\nAUTO"
+        btnGalleryAiAuto.setBackgroundResource(
+            if (active) R.drawable.bg_ai_auto_fab_active else R.drawable.bg_ai_auto_fab
+        )
+        btnGalleryAiAuto.contentDescription = if (active) {
+            "AI Auto مفعّل — اضغط لإيقافه"
+        } else {
+            "AI Auto متوقف — اضغط لتشغيله"
+        }
+        btnGalleryAiAuto.alpha = if (aiAutoSaveInProgress) 0.88f else 1.0f
+    }
+
+    private fun toggleGalleryAiAutoFlow() {
+        if (aiAutoSaveInProgress) {
+            Toast.makeText(
+                this,
+                "جاري حفظ الصور في Downloads/WebImage؛ سيكمل AI Auto بعدها إلى Freeimage.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (isGalleryAiAutoFlowActive()) {
+            stopGalleryAiAutoFlow()
+            Toast.makeText(this, "تم إيقاف AI Auto", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (visibleImages.isEmpty() && !AppSessionData.isLiveScanning) {
+            Toast.makeText(this, "لا توجد صور جاهزة لتشغيل AI Auto.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        autoSelectAndOpenOptionsPending = true
+        autoSelectAndOpenOptionsStarted = false
+        AppSessionData.aiAutoTaskRunning = true
+        refreshGalleryAiAutoButton()
+        maybeStartAutoSelectAndOpenOptions()
+        if (AppSessionData.isLiveScanning) {
+            Toast.makeText(this, "تم تشغيل AI Auto؛ ينتظر اكتمال تحميل الصور.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun stopGalleryAiAutoFlow() {
+        autoSelectAndOpenOptionsPending = false
+        autoSelectAndOpenOptionsStarted = false
+        aiAutoSaveInProgress = false
+        AppSessionData.aiAutoTaskRunning = false
+        humanAutoSelectionTask?.let { autoDownloadHandler.removeCallbacks(it) }
+        humanAutoSelectionTask = null
+        humanAutoSelectionRunning = false
+        humanAutoSelectionTargets = emptyList()
+        activeAutoNameEditor?.dismiss()
+        activeAutoNameEditor = null
+        pendingAutoKeyboardText = ""
+        autoKeyboardTypingStarted = false
+        KeyboardTapAccessibilityService.cancelTyping()
+        refreshGalleryAiAutoButton()
+    }
+
+    private fun finishGalleryAiAutoFlow() {
+        autoSelectAndOpenOptionsPending = false
+        autoSelectAndOpenOptionsStarted = false
+        aiAutoSaveInProgress = false
+        AppSessionData.aiAutoTaskRunning = false
+        humanAutoSelectionTask = null
+        humanAutoSelectionRunning = false
+        aiAutoFilenameEditorOpened = false
+        aiAutoFilenameEditorPending = false
+        refreshGalleryAiAutoButton()
+    }
+
+    private fun humanPauseMillis(minMs: Long, maxMs: Long): Long =
+        kotlin.random.Random.nextLong(minMs, maxMs + 1L)
+
+    private fun startGalleryAiFabAnimation() {
+        if (!::btnGalleryAiAuto.isInitialized) return
+        btnGalleryAiAuto.post {
+            if (isFinishing || isDestroyed) return@post
+            galleryAiFabAnimators.forEach { it.cancel() }
+            galleryAiFabAnimators.clear()
+
+            val bob = ObjectAnimator.ofFloat(
+                btnGalleryAiAuto,
+                View.TRANSLATION_Y,
+                0f,
+                -dp(5).toFloat(),
+                0f,
+                dp(2).toFloat(),
+                0f
+            ).apply {
+                duration = 2800L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.RESTART
+                interpolator = AccelerateDecelerateInterpolator()
+            }
+            val scaleX = ObjectAnimator.ofFloat(
+                btnGalleryAiAuto, View.SCALE_X, 1.0f, 1.045f, 1.0f
+            ).apply {
+                duration = 2100L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+            }
+            val scaleY = ObjectAnimator.ofFloat(
+                btnGalleryAiAuto, View.SCALE_Y, 1.0f, 1.045f, 1.0f
+            ).apply {
+                duration = 2100L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+            }
+            galleryAiFabAnimators.addAll(listOf(bob, scaleX, scaleY))
+            galleryAiFabAnimators.forEach { it.start() }
+        }
+    }
+
+    private fun maybeStartAutoSelectAndOpenOptions() {
+        if (!autoSelectAndOpenOptionsPending ||
+            autoSelectAndOpenOptionsStarted ||
+            AppSessionData.isLiveScanning
+        ) return
+
+        if (visibleImages.isEmpty()) {
+            autoSelectAndOpenOptionsStarted = false
+            autoSelectAndOpenOptionsPending = false
+            refreshGalleryAiAutoButton()
+            Toast.makeText(
+                this,
+                "AI Auto: لم يتم العثور على صور قابلة للتحميل في هذه الصفحة",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        autoSelectAndOpenOptionsStarted = true
+        autoSelectAndOpenOptionsPending = false
+        refreshGalleryAiAutoButton()
+        autoDownloadHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+
+            priorityMode = "order"
+            filenameRule = "custom"
+            selectedFormat = "original"
+            removeDuplicates = false
+            duplicateQualityMode = "best"
+            detectedDuplicateCount = 0
+            if (swGalleryDedupe.isChecked) swGalleryDedupe.isChecked = false
+
+            AppSettingsStore.setDefaultFormat(this, selectedFormat)
+
+            val targets = allImages.distinct()
+            if (targets.isEmpty()) {
+                finishGalleryAiAutoFlow()
+                Toast.makeText(this, "AI Auto: لم يتم استلام صور من فحص الصفحة", Toast.LENGTH_LONG).show()
+                return@postDelayed
+            }
+
+            visibleImages = targets
+            selectedUrls.clear()
+            adapter.notifyDataSetChanged()
+            syncDedupeQuickBarUi()
+            updateHeaderTitle()
+            updateSelectionUi()
+            updateStatsUi()
+            Toast.makeText(
+                this,
+                "AI Auto: تم تجهيز كامل دفعة الصفحة (" + targets.size + " صورة) دون فلاتر العرض أو إزالة التكرار.",
+                Toast.LENGTH_LONG
+            ).show()
+
+            tvTitle.text = "AI Auto: يفحص مجموعة الصور ويقترح عنواناً ووسوماً..."
+            analyzePixivImageSet(targets) {
+                if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@analyzePixivImageSet
+                startHumanAutoSelection(targets)
+            }
+        }, 1800L)
+    }
+
+    private fun analyzePixivImageSet(
+        galleryImageUrls: List<String>,
+        onComplete: () -> Unit
+    ) {
+        val originalTitle = AppSessionData.pendingPixivOriginalTitle.ifBlank { pageTitle }
+        val sourceUrl = AppSessionData.pendingPixivSourceUrl.ifBlank { pageUrl }
+        val author = AppSessionData.pendingPixivAuthor
+        val pixivTags = AppSessionData.pendingPixivOriginalTags
+        val pixivPageImages = AppSessionData.pendingPixivArtworkImageUrls
+        val completeImageSet = (pixivPageImages + galleryImageUrls).distinct()
+
+        if (completeImageSet.isEmpty()) {
+            Toast.makeText(this, "لم تصل أي صور من صفحة Pixiv أو معرض التحميل للتحليل", Toast.LENGTH_LONG).show()
+            aiSuggestedFilenamePrefix = ""
+            onComplete()
+            return
+        }
+
+        val cloudEnabled = OpenRouterVisionAnalyzer.isConfigured(this)
+        Toast.makeText(
+            this,
+            if (cloudEnabled) {
+                "AI السحابي سيحلل الصور عبر OpenRouter المجاني على دفعات صغيرة (" + completeImageSet.size + " صورة)..."
+            } else {
+                "لم يتم إعداد مفتاح OpenRouter؛ سيستخدم التطبيق التحليل المحلي الحالي."
+            },
+            Toast.LENGTH_LONG
+        ).show()
+
+        worker.execute {
+            val visualResult = PixivVisualAnalyzer.analyze(
+                context = this,
+                imageUrls = completeImageSet,
+                sourcePageUrl = sourceUrl
+            ) { finished, total, _ ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        tvTitle.text = "التحليل المحلي الاحتياطي: $finished / $total"
+                    }
+                }
+            }
+
+            val cloudResult = if (cloudEnabled) {
+                OpenRouterVisionAnalyzer.analyze(
+                    context = this,
+                    imageUrls = completeImageSet,
+                    sourcePageUrl = sourceUrl,
+                    sourceTitle = originalTitle,
+                    pixivTags = pixivTags
+                ) { finished, total ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            tvTitle.text = "OpenRouter AI يشاهد الصور: $finished / $total"
+                        }
+                    }
+                }
+            } else null
+
+            val cloudTags = cloudResult?.tags.orEmpty()
+            val visualTags = if (cloudTags.isNotEmpty()) cloudTags else visualResult.labels.map { it.text }
+            val cleanVisionTags = PixivFoldersStore.extractEnglishOnlyTags(visualTags, 40)
+                .ifEmpty { visualTags.take(40) }
+            val cleanPixivSourceTags = PixivFoldersStore.extractEnglishOnlyTags(pixivTags, 40)
+                .ifEmpty { pixivTags.take(40) }
+            val mergedRawTags = (visualTags + pixivTags)
+                .map { it.trim().removePrefix("#") }
+                .filter { it.isNotBlank() }
+                .distinct()
+            val cleanTags = PixivFoldersStore.extractEnglishOnlyTags(mergedRawTags, 40)
+                .ifEmpty { mergedRawTags.take(40) }
+
+            val hasVisualAnalysis = cloudResult?.analyzedImages?.let { it > 0 }
+                ?: (visualResult.analyzedCount > 0)
+            val analyzedImageCount = cloudResult?.analyzedImages?.takeIf { it > 0 }
+                ?: visualResult.analyzedCount
+
+            val resolvedTitle = if (visualResult.analyzedCount > 0) {
+                PixivVisualAnalyzer.buildSuggestedTitle(visualResult.labels, originalTitle)
+            } else {
+                originalTitle
+            }.replace(Regex("\\s+"), " ").trim().take(80)
+
+            val keyboardTitle = if (hasVisualAnalysis) {
+                PixivVisualAnalyzer.toKeyboardSafeTitle(resolvedTitle)
+            } else {
+                ""
+            }
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+
+                aiSuggestedPixivTitle = resolvedTitle
+                aiSuggestedPixivTags = cleanTags
+                aiVisionTags = cleanVisionTags
+                pixivSourceTags = cleanPixivSourceTags
+                aiVisionModel = cloudResult?.modelUsed.orEmpty()
+                aiVisionError = cloudResult?.errorMessage.orEmpty()
+                btnAiTags.visibility = if (cleanTags.isNotEmpty()) View.VISIBLE else View.GONE
+                btnAiTags.contentDescription = "عرض الوسوم المستخرجة (" + cleanTags.size + ")"
+                aiSuggestedFilenamePrefix = keyboardTitle
+                aiAutoFilenameEditorPending = keyboardTitle.isNotBlank()
+                aiAutoFilenameEditorOpened = false
+                aiAutoTagsFileName = PixivFoldersStore.toSafeDirName(resolvedTitle).take(48) + "_tags.txt"
+
+                AppSessionData.pendingPixivAnalyzedTitle = resolvedTitle
+                AppSessionData.pendingPixivAnalyzedTags = cleanTags
+
+                if (hasVisualAnalysis) {
+                    PixivFoldersStore.saveOrUpdate(
+                        context = this,
+                        title = resolvedTitle,
+                        tags = cleanTags,
+                        sourceUrl = sourceUrl,
+                        imageCount = analyzedImageCount,
+                        author = author
+                    )
+                    val analysisLabel = if (cloudResult?.tags?.isNotEmpty() == true) {
+                        "OpenRouter AI المجاني"
+                    } else {
+                        "التحليل المحلي"
+                    }
+                    val savedSamples = cloudResult?.savedTrainingSamples ?: 0
+                    val sampleNote = if (savedSamples > 0) {
+                        ". تم حفظ $savedSamples عينة جديدة في مختبر التدريب."
+                    } else {
+                        ""
+                    }
+                    Toast.makeText(
+                        this,
+                        "اكتمل التحليل بواسطة $analysisLabel: $analyzedImageCount صورة من أصل ${visualResult.requestedCount}. عدد الوسوم: ${cleanTags.size}$sampleNote",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    val reason = cloudResult?.errorMessage.orEmpty()
+                    Toast.makeText(
+                        this,
+                        "تعذر تحليل الصور بصرياً. " + reason +
+                            " سيتم استخدام بيانات Pixiv فقط دون اختلاق وسوم.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                onComplete()
+            }
+        }
+    }
+
+    private fun startHumanAutoSelection(targets: List<String>) {
+        if (targets.isEmpty() || humanAutoSelectionRunning) return
+
+        humanAutoSelectionTargets = targets
+        humanAutoSelectionIndex = 0
+        humanAutoSelectionRunning = true
+        selectedUrls.clear()
+        btnSelectAll.isEnabled = false
+        btnDownloadSelected.isEnabled = false
+        tvTitle.text = "AI Auto: الاستعداد لتحديد ${targets.size} صورة"
+        Toast.makeText(
+            this,
+            "AI Auto: سيتم تحديد الصور واحدة تلو الأخرى بفاصل بشري لا يقل عن ثانيتين",
+            Toast.LENGTH_LONG
+        ).show()
+
+        scheduleNextHumanAutoSelection(1800L)
+    }
+
+    private fun scheduleNextHumanAutoSelection(delayMs: Long) {
+        humanAutoSelectionTask?.let { autoDownloadHandler.removeCallbacks(it) }
+        val task = Runnable { runNextHumanAutoSelection() }
+        humanAutoSelectionTask = task
+        autoDownloadHandler.postDelayed(task, delayMs)
+    }
+
+    private fun runNextHumanAutoSelection() {
+        if (!humanAutoSelectionRunning || isFinishing || isDestroyed) return
+
+        val total = humanAutoSelectionTargets.size
+        if (humanAutoSelectionIndex >= total) {
+            finishHumanAutoSelection()
+            return
+        }
+
+        val imageUrl = humanAutoSelectionTargets[humanAutoSelectionIndex]
+        val position = visibleImages.indexOf(imageUrl)
+        if (position < 0) {
+            humanAutoSelectionIndex++
+            tvTitle.text = "AI Auto: تخطي صورة غير ظاهرة $humanAutoSelectionIndex / $total"
+            scheduleNextHumanAutoSelection(2200L)
+            return
+        }
+
+        rvGallery.smoothScrollToPosition(position)
+        val tapTask = Runnable {
+            if (!humanAutoSelectionRunning || isFinishing || isDestroyed) return@Runnable
+            val currentPosition = visibleImages.indexOf(imageUrl)
+            if (currentPosition >= 0 && !selectedUrls.contains(imageUrl)) {
+                val holder = rvGallery.findViewHolderForAdapterPosition(currentPosition) as? GalleryViewHolder
+                if (holder != null && holder.boundUrl == imageUrl) {
+                    holder.btnCheck.performClick()
+                } else {
+                    handleCardSelectOrRange(currentPosition, imageUrl)
+                }
+            }
+
+            humanAutoSelectionIndex++
+            tvTitle.text = "AI Auto: تحديد الصور $humanAutoSelectionIndex / $total"
+            val humanPauseMs = 2200L + ((humanAutoSelectionIndex * 173L) % 701L)
+            scheduleNextHumanAutoSelection(humanPauseMs)
+        }
+        humanAutoSelectionTask = tapTask
+        autoDownloadHandler.postDelayed(tapTask, 600L)
+    }
+
+    private fun finishHumanAutoSelection() {
+        humanAutoSelectionRunning = false
+        humanAutoSelectionTask = null
+        btnSelectAll.isEnabled = true
+        btnDownloadSelected.isEnabled = true
+        updateSelectionUi()
+
+        val targets = humanAutoSelectionTargets.filter { selectedUrls.contains(it) }
+        tvTitle.text = "اكتمل تحديد ${targets.size} صورة"
+        Toast.makeText(
+            this,
+            "اكتمل التحديد البشري — ${targets.size} صورة. جاري فتح خيارات التحميل...",
+            Toast.LENGTH_LONG
+        ).show()
+
+        autoDownloadHandler.postDelayed({
+            if (!isFinishing && !isDestroyed && targets.isNotEmpty()) {
+                showDownloadOptionsDialog(targets)
+            }
+        }, 900L)
+    }
+
+    private fun updateDeepScanRingUi() {
+        val scanning = AppSessionData.isLiveScanning
+        val pct = AppSessionData.liveScanPct.coerceIn(0, 100)
+        if (scanning) {
+            deepRingHandler.removeCallbacksAndMessages(null)
+            deepScanOverlay.visibility = View.VISIBLE
+            tvGalleryDeepPct.text = "% $pct"
+            tvGalleryDeepLabel.text = "متعمق"
+        } else if (deepScanOverlay.visibility == View.VISIBLE) {
+            tvGalleryDeepPct.text = "% 100"
+            tvGalleryDeepLabel.text = "متعمق"
+            deepRingHandler.postDelayed({
+                deepScanOverlay.visibility = View.GONE
+            }, 350L)
+        } else {
+            deepScanOverlay.visibility = View.GONE
+        }
+    }
+
+    private fun toggleRangeMode() {
+        rangeMode = !rangeMode
+        rangeAnchorIndex = null
+        btnRangeSelect.setColorFilter(if (rangeMode) Color.parseColor("#38BDF8") else Color.parseColor("#E4E4E7"))
+        if (rangeMode) {
+            Toast.makeText(this, "وضع تحديد النطاق: اضغط أول صورة ثم آخر صورة", Toast.LENGTH_SHORT).show()
+        }
+        updateHeaderTitle()
+    }
+
+    private fun updateHeaderTitle() {
+        if (rangeMode) {
+            val cnt = selectedUrls.count { visibleImages.contains(it) }
+            tvTitle.text = "تحديد النطاق: $cnt"
+        } else {
+            tvTitle.text = "تصفية: ${visibleImages.size} / ${allImages.size}"
+        }
+    }
+
+    private fun updateStatsUi() {
+        tvStats.text = "تم تحميل ${loadedUrls.size} من ${allImages.size} صورة"
+        if (failedUrls.isNotEmpty()) {
+            tvRetryFailed.visibility = View.VISIBLE
+            tvRetryFailed.text = "إعادة محاولة ${failedUrls.size} فاشلة"
+        } else {
+            tvRetryFailed.visibility = View.GONE
+        }
+    }
+
+    private fun inferExt(url: String): String {
+        val probed = formatMap[url]
+        if (!probed.isNullOrBlank()) return probed.lowercase(Locale.US)
+        val clean = url.substringBefore("?").substringBefore("#").lowercase(Locale.US)
+        return when {
+            clean.endsWith(".png") -> "png"
+            clean.endsWith(".webp") -> "webp"
+            clean.endsWith(".gif") -> "gif"
+            clean.endsWith(".avif") -> "avif"
+            else -> "jpg"
+        }
+    }
+
+    private fun formatSizeBytes(bytes: Int): String {
+        if (bytes <= 0) return ""
+        return when {
+            bytes < 1024 -> "$bytes B"
+            bytes < 1024 * 1024 -> "${Math.round(bytes / 1024.0)} KB"
+            else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+        }
+    }
+
+    private fun isPixivArtworkImageUrl(rawUrl: String): Boolean {
+        return try {
+            val parsed = URL(rawUrl)
+            val host = parsed.host.lowercase(Locale.US)
+            val path = parsed.path.orEmpty()
+            val isPixivCdn = host == "pximg.net" || host.endsWith(".pximg.net")
+            val isArtworkFile = Regex(
+                "(?:^|/)\\d+_p\\d+(?:_[a-z0-9]+)?\\.(?:jpe?g|png|webp|gif|avif)$",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(path)
+            isPixivCdn && isArtworkFile
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isLikelyAdOrIcon(url: String): Boolean {
+        val low = url.lowercase(Locale.US)
+        if (low.contains("/ads/") || low.contains("doubleclick") || low.contains("favicon") ||
+            low.contains("sprite") || low.contains("pixel") || low.contains("badge")
+        ) {
+            return true
+        }
+        val dims = dimensionsMap[url]
+        return dims != null && max(dims.first, dims.second) > 0 && max(dims.first, dims.second) < 120
+    }
+
+    private fun extractUrlHost(url: String): String {
+        return try {
+            URL(url).host.lowercase(Locale.US)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun getDuplicateGroupKey(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return ""
+        return try {
+            val parsed = URL(trimmed)
+            val host = parsed.host.lowercase(Locale.US).removePrefix("www.")
+            val path = parsed.path ?: ""
+            if (host.endsWith("pximg.net") || host.endsWith("pixiv.net")) {
+                val pageMatch = Regex("/(\\d{5,})_p(\\d+)(?:_[a-z0-9]+)?(?:\\.[a-z0-9]{2,5})?$", RegexOption.IGNORE_CASE).find(path)
+                if (pageMatch != null) {
+                    return "pixiv:${pageMatch.groupValues[1]}_p${pageMatch.groupValues[2]}"
+                }
+                val singleMatch = Regex("/(\\d{5,})_(?:ugoira\\d+|master\\d+|square\\d+|custom\\d+)(?:\\.[a-z0-9]{2,5})?$", RegexOption.IGNORE_CASE).find(path)
+                if (singleMatch != null) {
+                    return "pixiv:${singleMatch.groupValues[1]}_p0"
+                }
+                val query = parsed.query ?: ""
+                val illustParam = Regex("(?:^|&)illust_id=(\\d{5,})(?:&|$)").find(query)
+                if (illustParam != null) {
+                    return "pixiv:${illustParam.groupValues[1]}_p0"
+                }
+            }
+            val ignoredSegments = setOf(
+                "c", "resize", "fit-in", "thumb", "thumbs", "thumbnail", "thumbnails",
+                "small", "medium", "large", "original", "orig", "full", "preview",
+                "master", "img-original", "img-master", "custom-thumb"
+            )
+            val segments = path.split('/').filter { it.isNotEmpty() }
+            val cleaned = mutableListOf<String>()
+            segments.forEachIndexed { idx, seg ->
+                val lower = seg.lowercase(Locale.US)
+                if (idx < segments.lastIndex) {
+                    if (lower in ignoredSegments) return@forEachIndexed
+                    if (Regex("^\\d{2,4}x\\d{2,4}(?:_[a-z0-9]+)*$").matches(lower)) return@forEachIndexed
+                    cleaned.add(lower)
+                } else {
+                    var stem = lower.replace(Regex("\\.(?:jpe?g|png|webp|avif|gif|bmp)$"), "")
+                    var prev = ""
+                    while (stem.isNotEmpty() && stem != prev) {
+                        prev = stem
+                        stem = stem
+                            .replace(Regex("[-_]\\d{2,4}x\\d{2,4}(?:_[a-z0-9]+)?$"), "")
+                            .replace(Regex("[-_](?:thumb|thumbnail|small|sm|medium|med|md|large|lg|xl|xxl|orig|original|full|hd|sd|scaled|preview|mini|tiny|master\\d+|square\\d+|custom\\d+|\\d{2,4}w|\\d{2,4}h|\\d{2,4}p|@[234]x)$"), "")
+                    }
+                    cleaned.add(stem.ifEmpty { lower })
+                }
+            }
+            val ignoredQueryKeys = setOf(
+                "w", "width", "h", "height", "q", "quality", "size", "s", "dpr",
+                "fit", "auto", "fm", "format", "name", "resize", "crop", "scale",
+                "zoom", "v", "ver", "version", "t", "ts", "cb", "_r", "token", "sig", "expires"
+            )
+            val keptParams = (parsed.query ?: "")
+                .split('&')
+                .mapNotNull { pair ->
+                    val eq = pair.indexOf('=')
+                    if (eq <= 0) return@mapNotNull null
+                    val k = pair.substring(0, eq).lowercase(Locale.US)
+                    if (k in ignoredQueryKeys) null else "$k=${pair.substring(eq + 1).lowercase(Locale.US)}"
+                }
+                .sorted()
+            val qPart = if (keptParams.isNotEmpty()) "?" + keptParams.joinToString("&") else ""
+            "$host/${cleaned.joinToString("/")}$qPart"
+        } catch (_: Exception) {
+            trimmed.lowercase(Locale.US)
+        }
+    }
+
+    private fun inferUrlQualityTier(rawUrl: String): Int {
+        val lower = rawUrl.lowercase(Locale.US)
+        if (Regex("img-original|[?&]name=orig\\b|[-_](?:orig|original|full)(?:\\.|[-_]|$)|/original/").containsMatchIn(lower)) return 4
+        if (Regex("img-master|master1200|[?&]name=large\\b|[-_](?:large|scaled|hd)(?:\\.|$)").containsMatchIn(lower)) return 3
+        if (Regex("/c/(?:1\\d{2}|2[0-9]{2})x|[?&]name=thumb\\b|[-_](?:mini|tiny|micro)(?:\\.|$)").containsMatchIn(lower)) return 0
+        if (Regex("/c/\\d{3,4}x|embed\\.pixiv\\.net|[?&]name=small\\b|[-_](?:small|thumb|thumbnail|preview|square\\d+)(?:\\.|$)").containsMatchIn(lower)) return 1
+        return 2
+    }
+
+    private fun compareDuplicateCandidates(a: String, b: String, mode: String): Int {
+        val dA = dimensionsMap[a]
+        val dB = dimensionsMap[b]
+        val areaA = if (dA != null && dA.first > 0 && dA.second > 0) dA.first.toLong() * dA.second.toLong() else 0L
+        val areaB = if (dB != null && dB.first > 0 && dB.second > 0) dB.first.toLong() * dB.second.toLong() else 0L
+        val bytesA = (sizeBytesMap[a] ?: 0).toLong()
+        val bytesB = (sizeBytesMap[b] ?: 0).toLong()
+        val tierA = inferUrlQualityTier(a)
+        val tierB = inferUrlQualityTier(b)
+
+        return if (mode == "lowest") {
+            val effAreaA = if (areaA > 0L) areaA else Long.MAX_VALUE
+            val effAreaB = if (areaB > 0L) areaB else Long.MAX_VALUE
+            if (effAreaA != effAreaB) effAreaA.compareTo(effAreaB)
+            else {
+                val effBytesA = if (bytesA > 0L) bytesA else Long.MAX_VALUE
+                val effBytesB = if (bytesB > 0L) bytesB else Long.MAX_VALUE
+                if (effBytesA != effBytesB) effBytesA.compareTo(effBytesB)
+                else tierA.compareTo(tierB)
+            }
+        } else {
+            if (areaA != areaB) areaB.compareTo(areaA)
+            else if (bytesA != bytesB) bytesB.compareTo(bytesA)
+            else tierB.compareTo(tierA)
+        }
+    }
+
+    private fun deduplicateUrls(urls: List<String>, mode: String): Pair<List<String>, Int> {
+        val groups = linkedMapOf<String, MutableList<String>>()
+        for (url in urls) {
+            val key = getDuplicateGroupKey(url).ifEmpty { url }
+            groups.getOrPut(key) { mutableListOf() }.add(url)
+        }
+        val winners = mutableListOf<String>()
+        for (bucket in groups.values) {
+            if (bucket.size == 1) {
+                winners.add(bucket[0])
+            } else {
+                var best = bucket[0]
+                for (i in 1 until bucket.size) {
+                    if (compareDuplicateCandidates(bucket[i], best, mode) < 0) {
+                        best = bucket[i]
+                    }
+                }
+                winners.add(best)
+            }
+        }
+        return Pair(winners, max(0, urls.size - winners.size))
+    }
+
+    private fun syncDedupeQuickBarUi() {
+        if (swGalleryDedupe.isChecked != removeDuplicates) {
+            swGalleryDedupe.isChecked = removeDuplicates
+        }
+        tvGalleryDedupeCount.text = if (detectedDuplicateCount > 0) "($detectedDuplicateCount)" else ""
+        val bestActive = removeDuplicates && duplicateQualityMode != "lowest"
+        val lowestActive = removeDuplicates && duplicateQualityMode == "lowest"
+        btnGalleryDedupeBest.setBackgroundResource(if (bestActive) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+        btnGalleryDedupeLowest.setBackgroundResource(if (lowestActive) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+        btnGalleryDedupeBest.alpha = if (removeDuplicates) 1.0f else 0.65f
+        btnGalleryDedupeLowest.alpha = if (removeDuplicates) 1.0f else 0.65f
+    }
+
+    private fun rebuildVisibleList() {
+        val isPixivArtworkPage = pageUrl.contains("pixiv.net", ignoreCase = true) &&
+            Regex("/artworks/\\d+", RegexOption.IGNORE_CASE).containsMatchIn(pageUrl)
+
+        val filtered = allImages.filter { url ->
+            if (isPixivArtworkPage && !isPixivArtworkImageUrl(url)) return@filter false
+            if (hideAdsAndIcons && isLikelyAdOrIcon(url)) return@filter false
+            val dims = dimensionsMap[url]
+            if (dims != null) {
+                if (minWidthPx > 0 && dims.first < minWidthPx) return@filter false
+                if (minHeightPx > 0 && dims.second < minHeightPx) return@filter false
+            }
+            if (activeUrlToken != "ALL" && !url.contains(activeUrlToken, ignoreCase = true)) {
+                return@filter false
+            }
+            val ext = inferExt(url)
+            if (allowedExtensions.isNotEmpty() && !allowedExtensions.contains(ext)) {
+                return@filter false
+            }
+            true
+        }
+
+        val (dedupedList, removedDupes) = deduplicateUrls(filtered, duplicateQualityMode)
+        detectedDuplicateCount = removedDupes
+        val afterDedupe = if (removeDuplicates) dedupedList else filtered
+
+        val sorted = when (sortKey) {
+            "order1" -> afterDedupe.sortedBy { originalIndexMap[it] ?: 0 }
+            "order2" -> afterDedupe.sortedWith(compareByDescending<String> {
+                val d = dimensionsMap[it]
+                if (d != null) d.first.toLong() * d.second.toLong() else -1L
+            }.thenBy { originalIndexMap[it] ?: 0 })
+            "area" -> afterDedupe.sortedBy {
+                val d = dimensionsMap[it]
+                if (d != null) d.first * d.second else 0
+            }
+            "bytes" -> afterDedupe.sortedBy { sizeBytesMap[it] ?: 0 }
+            "width" -> afterDedupe.sortedBy { dimensionsMap[it]?.first ?: 0 }
+            "height" -> afterDedupe.sortedBy { dimensionsMap[it]?.second ?: 0 }
+            "url" -> afterDedupe.sortedBy { it.lowercase(Locale.US) }
+            "format" -> afterDedupe.sortedBy { inferExt(it) }
+            else -> afterDedupe
+        }
+
+        visibleImages = if (sortDirection == "desc") sorted.reversed() else sorted
+        syncDedupeQuickBarUi()
+        updateHeaderTitle()
+        adapter.notifyDataSetChanged()
+        updateSelectionUi()
+    }
+
+    private fun updateSelectionUi() {
+        val count = selectedUrls.count { visibleImages.contains(it) }
+        btnDownloadSelected.text = "خيارات التحميل ($count)"
+        btnSelectAll.text = if (visibleImages.isNotEmpty() && visibleImages.all { selectedUrls.contains(it) }) {
+            "إلغاء التحديد"
+        } else {
+            "تحديد الكل"
+        }
+        updateHeaderTitle()
+    }
+
+    private fun showOverflowMenu(anchor: View) {
+        val content = LayoutInflater.from(this).inflate(R.layout.popup_gallery_menu, null)
+        val widthPx = (235f * resources.displayMetrics.density).toInt()
+        val popup = PopupWindow(content, widthPx, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = 16f * resources.displayMetrics.density
+        }
+
+        val allSel = visibleImages.isNotEmpty() && visibleImages.all { selectedUrls.contains(it) }
+        val tvSelectAll = content.findViewById<TextView>(R.id.tvMenuSelectAll)
+        val tvRange = content.findViewById<TextView>(R.id.tvMenuRangeMode)
+        val ivLayoutIcon = content.findViewById<ImageView>(R.id.ivMenuLayoutIcon)
+        val tvLayout = content.findViewById<TextView>(R.id.tvMenuLayoutToggle)
+        val tvColSize = content.findViewById<TextView>(R.id.tvMenuColumnSize)
+        val colRow = content.findViewById<LinearLayout>(R.id.rowMenuColumnOptions)
+
+        tvSelectAll.text = if (allSel) "إلغاء تحديد الكل" else "تحديد الكل"
+        tvRange.text = if (rangeMode) "إنهاء تحديد النطاق" else "وضع تحديد النطاق"
+        ivLayoutIcon.setImageResource(if (isStaggeredLayout) R.drawable.ic_layout_grid else R.drawable.ic_layout_staggered)
+        tvLayout.text = if (isStaggeredLayout) "شبكة" else "متدرج"
+        tvColSize.text = "حجم العمود ($spanColumns)"
+
+        val colButtons = listOf(
+            2 to content.findViewById<Button>(R.id.btnColOpt2),
+            3 to content.findViewById<Button>(R.id.btnColOpt3),
+            4 to content.findViewById<Button>(R.id.btnColOpt4),
+            5 to content.findViewById<Button>(R.id.btnColOpt5)
+        )
+        fun refreshColChips() {
+            colButtons.forEach { (cols, btn) ->
+                btn.setBackgroundResource(if (spanColumns == cols) R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
+            }
+        }
+        refreshColChips()
+
+        content.findViewById<View>(R.id.rowMenuSelectAll).setOnClickListener {
+            popup.dismiss()
+            btnSelectAll.performClick()
+        }
+        content.findViewById<View>(R.id.rowMenuRangeMode).setOnClickListener {
+            popup.dismiss()
+            toggleRangeMode()
+        }
+        content.findViewById<View>(R.id.rowMenuLayoutToggle).setOnClickListener {
+            popup.dismiss()
+            isStaggeredLayout = !isStaggeredLayout
+            saveGalleryPrefs()
+            applyGalleryLayoutManager()
+        }
+        content.findViewById<View>(R.id.rowMenuColumnSize).setOnClickListener {
+            colRow.visibility = if (colRow.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        colButtons.forEach { (cols, btn) ->
+            btn.setOnClickListener {
+                popup.dismiss()
+                setGridColumns(cols)
+            }
+        }
+        content.findViewById<View>(R.id.rowMenuReportUrl).setOnClickListener {
+            popup.dismiss()
+            showReportUrlDialog()
+        }
+
+        popup.showAsDropDown(anchor, 0, (6f * resources.displayMetrics.density).toInt())
+    }
+
+    private fun applyGalleryLayoutManager() {
+        rvGallery.layoutManager = if (isStaggeredLayout) {
+            StaggeredGridLayoutManager(spanColumns, StaggeredGridLayoutManager.VERTICAL)
+        } else {
+            GridLayoutManager(this, spanColumns)
+        }
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun setGridColumns(cols: Int) {
+        spanColumns = cols
+        saveGalleryPrefs()
+        applyGalleryLayoutManager()
+    }
+
+    private fun showReportUrlDialog() {
+        val summary = "الرابط: $pageUrl\nعدد الصور المكتشفة: ${allImages.size}\nالفاشلة: ${failedUrls.size}"
+        AlertDialog.Builder(this)
+            .setTitle("الإبلاغ عن الرابط")
+            .setMessage(summary)
+            .setPositiveButton("نسخ التقرير") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Ofoq Report", summary))
+                Toast.makeText(this, "تم نسخ تقرير الصفحة", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun showFilterBottomDialog() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_gallery_filter)
+        dialog.window?.apply {
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+        }
+
+        val swHideAds = dialog.findViewById<Switch>(R.id.swHideAds)
+        val tvAdsHiddenCount = dialog.findViewById<TextView>(R.id.tvAdsHiddenCount)
+        val swFilterDedupe = dialog.findViewById<Switch>(R.id.swFilterDedupe)
+        val tvFilterDedupeCount = dialog.findViewById<TextView>(R.id.tvFilterDedupeCount)
+        val btnFilterDedupeBest = dialog.findViewById<Button>(R.id.btnFilterDedupeBest)
+        val btnFilterDedupeLowest = dialog.findViewById<Button>(R.id.btnFilterDedupeLowest)
+        val btnAsc = dialog.findViewById<Button>(R.id.btnSortAsc)
+        val btnDesc = dialog.findViewById<Button>(R.id.btnSortDesc)
+        val seekW = dialog.findViewById<SeekBar>(R.id.seekMinWidth)
+        val seekH = dialog.findViewById<SeekBar>(R.id.seekMinHeight)
+        val tvW = dialog.findViewById<TextView>(R.id.tvMinWidthVal)
+        val tvH = dialog.findViewById<TextView>(R.id.tvMinHeightVal)
+        val llTokens = dialog.findViewById<LinearLayout>(R.id.llUrlTokens)
+
+        val sortButtons = listOf(
+            "order1" to dialog.findViewById<Button>(R.id.btnSortOrder1),
+            "order2" to dialog.findViewById<Button>(R.id.btnSortOrder2),
+            "area" to dialog.findViewById<Button>(R.id.btnSortArea),
+            "bytes" to dialog.findViewById<Button>(R.id.btnSortBytes),
+            "url" to dialog.findViewById<Button>(R.id.btnSortUrl),
+            "format" to dialog.findViewById<Button>(R.id.btnSortFormat),
+            "width" to dialog.findViewById<Button>(R.id.btnSortWidth),
+            "height" to dialog.findViewById<Button>(R.id.btnSortHeight)
+        )
+
+        val extButtons = listOf(
+            "jpg" to dialog.findViewById<Button>(R.id.btnExtJpg),
+            "png" to dialog.findViewById<Button>(R.id.btnExtPng),
+            "webp" to dialog.findViewById<Button>(R.id.btnExtWebp),
+            "gif" to dialog.findViewById<Button>(R.id.btnExtGif),
+            "avif" to dialog.findViewById<Button>(R.id.btnExtAvif)
+        )
+
+        fun refreshDialogControls() {
+            val hiddenEstimate = allImages.count { isLikelyAdOrIcon(it) }
+            swHideAds.isChecked = hideAdsAndIcons
+            tvAdsHiddenCount.text = "($hiddenEstimate)"
+            swFilterDedupe.isChecked = removeDuplicates
+            tvFilterDedupeCount.text = "($detectedDuplicateCount)"
+            val bestActive = removeDuplicates && duplicateQualityMode != "lowest"
+            val lowestActive = removeDuplicates && duplicateQualityMode == "lowest"
+            btnFilterDedupeBest.setBackgroundResource(if (bestActive) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+            btnFilterDedupeLowest.setBackgroundResource(if (lowestActive) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+            btnAsc.setBackgroundResource(if (sortDirection == "asc") R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+            btnDesc.setBackgroundResource(if (sortDirection == "desc") R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+            sortButtons.forEach { (k, b) ->
+                b.setBackgroundResource(if (sortKey == k) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+            }
+            seekW.progress = minWidthPx
+            seekH.progress = minHeightPx
+            tvW.text = "${minWidthPx}px"
+            tvH.text = "${minHeightPx}px"
+            extButtons.forEach { (ext, b) ->
+                val count = allImages.count { inferExt(it) == ext }
+                b.text = "${ext.uppercase(Locale.US)}($count)"
+                val active = allowedExtensions.contains(ext)
+                b.setBackgroundResource(if (active) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+            }
+        }
+
+        val hostCounts = linkedMapOf<String, Int>()
+        allImages.forEach { url ->
+            val h = extractUrlHost(url)
+            if (h.isNotEmpty()) hostCounts[h] = (hostCounts[h] ?: 0) + 1
+        }
+        fun buildTokenChips() {
+            llTokens.removeAllViews()
+            val allChip = Button(this).apply {
+                text = "الكل (${allImages.size})"
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                setBackgroundResource(if (activeUrlToken == "ALL") R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+                setOnClickListener {
+                    activeUrlToken = "ALL"
+                    buildTokenChips()
+                }
+            }
+            llTokens.addView(allChip)
+            hostCounts.entries.take(8).forEach { (host, cnt) ->
+                val chip = Button(this).apply {
+                    text = "($cnt) $host"
+                    textSize = 11f
+                    setTextColor(Color.WHITE)
+                    setBackgroundResource(if (activeUrlToken == host) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+                    setOnClickListener {
+                        activeUrlToken = host
+                        buildTokenChips()
+                    }
+                }
+                llTokens.addView(chip)
+            }
+        }
+
+        swHideAds.setOnCheckedChangeListener { _, isChecked ->
+            hideAdsAndIcons = isChecked
+            saveGalleryPrefs()
+        }
+        swFilterDedupe.setOnCheckedChangeListener { _, isChecked ->
+            removeDuplicates = isChecked
+            saveGalleryPrefs()
+            refreshDialogControls()
+        }
+        btnFilterDedupeBest.setOnClickListener {
+            removeDuplicates = true
+            duplicateQualityMode = "best"
+            saveGalleryPrefs()
+            refreshDialogControls()
+        }
+        btnFilterDedupeLowest.setOnClickListener {
+            removeDuplicates = true
+            duplicateQualityMode = "lowest"
+            saveGalleryPrefs()
+            refreshDialogControls()
+        }
+        btnAsc.setOnClickListener { sortDirection = "asc"; saveGalleryPrefs(); refreshDialogControls() }
+        btnDesc.setOnClickListener { sortDirection = "desc"; saveGalleryPrefs(); refreshDialogControls() }
+        sortButtons.forEach { (k, b) ->
+            b.setOnClickListener { sortKey = k; saveGalleryPrefs(); refreshDialogControls() }
+        }
+        extButtons.forEach { (ext, b) ->
+            b.setOnClickListener {
+                if (allowedExtensions.contains(ext)) {
+                    if (allowedExtensions.size > 1) allowedExtensions.remove(ext)
+                } else {
+                    allowedExtensions.add(ext)
+                }
+                saveGalleryPrefs()
+                refreshDialogControls()
+            }
+        }
+        seekW.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                minWidthPx = p
+                tvW.text = "${p}px"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { saveGalleryPrefs() }
+        })
+        seekH.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                minHeightPx = p
+                tvH.text = "${p}px"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { saveGalleryPrefs() }
+        })
+
+        dialog.findViewById<Button>(R.id.btnFilterReset).setOnClickListener {
+            hideAdsAndIcons = false
+            removeDuplicates = false
+            duplicateQualityMode = "best"
+            minWidthPx = 0
+            minHeightPx = 0
+            sortKey = "order2"
+            sortDirection = "asc"
+            activeUrlToken = "ALL"
+            allowedExtensions.clear()
+            allowedExtensions.addAll(listOf("jpg", "png", "webp", "gif", "avif"))
+            saveGalleryPrefs()
+            buildTokenChips()
+            refreshDialogControls()
+        }
+
+        dialog.setOnDismissListener {
+            saveGalleryPrefs()
+            rebuildVisibleList()
+        }
+
+        dialog.findViewById<ImageButton>(R.id.btnFilterClose).setOnClickListener { dialog.dismiss() }
+        dialog.findViewById<Button>(R.id.btnFilterApply).setOnClickListener {
+            saveGalleryPrefs()
+            dialog.dismiss()
+        }
+
+        buildTokenChips()
+        refreshDialogControls()
+        dialog.show()
+    }
+
+    private fun buildFormattedBaseName(url: String, positionIndex: Int): String {
+        val nowStamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(Date())
+        val dateOnly = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        val nVal = customStartNum + positionIndex
+        val orig = url.substringBefore("?").substringAfterLast("/").substringBeforeLast(".").ifBlank { "img_$nVal" }
+        val host = extractUrlHost(url).ifBlank { "site" }
+
+        return when (filenameRule) {
+            "original" -> orig
+            "custom" -> {
+                val nStr = if (customZeroPad) nVal.toString().padStart(3, '0') else nVal.toString()
+                "${customPrefix}${nStr}"
+            }
+            "template" -> {
+                filenameTemplate
+                    .replace("{site}", host)
+                    .replace("{date}", dateOnly)
+                    .replace("{n}", nVal.toString())
+                    .replace("{orig}", orig)
+            }
+            else -> "${nowStamp}${positionIndex + 1}"
+        }
+    }
+
+    private fun showDownloadOptionsDialog(targets: List<String>) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_download_options)
+        dialog.window?.apply {
+            val maxHeight = (resources.displayMetrics.heightPixels * 0.86f).toInt()
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, maxHeight)
+            setGravity(Gravity.BOTTOM)
+        }
+
+        val rbOrder = dialog.findViewById<RadioButton>(R.id.rbPriorityOrder)
+        val rbSpeed = dialog.findViewById<RadioButton>(R.id.rbPrioritySpeed)
+        val rbDef = dialog.findViewById<RadioButton>(R.id.rbNameDefault)
+        val rbOrig = dialog.findViewById<RadioButton>(R.id.rbNameOriginal)
+        val rbCustom = dialog.findViewById<RadioButton>(R.id.rbNameCustom)
+        val rbTemplate = dialog.findViewById<RadioButton>(R.id.rbNameTemplate)
+
+        val rbExtOrig = dialog.findViewById<RadioButton>(R.id.rbExtOriginal)
+        val rbExtJpg = dialog.findViewById<RadioButton>(R.id.rbExtJpg)
+        val rbExtPng = dialog.findViewById<RadioButton>(R.id.rbExtPng)
+        val rbExtWebp = dialog.findViewById<RadioButton>(R.id.rbExtWebp)
+
+        val tvPrevDef = dialog.findViewById<TextView>(R.id.tvPreviewDefault)
+        val tvPrevOrig = dialog.findViewById<TextView>(R.id.tvPreviewOriginal)
+        val tvPrevCustom = dialog.findViewById<TextView>(R.id.tvPreviewCustom)
+        val tvPrevTemplate = dialog.findViewById<TextView>(R.id.tvPreviewTemplate)
+
+        fun refreshOptionPreviews() {
+            val sampleUrl = targets.firstOrNull() ?: "https://i.pximg.net/p0_master1200.jpg"
+            val extLabel = if (selectedFormat == "original") inferExt(sampleUrl) else if (selectedFormat == "jpeg") "jpg" else selectedFormat
+            val stamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(Date())
+            val dateOnly = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+            val nStr = if (customZeroPad) customStartNum.toString().padStart(3, '0') else customStartNum.toString()
+            tvPrevDef.text = "${stamp}1.$extLabel"
+            tvPrevOrig.text = sampleUrl.substringBefore("?").substringAfterLast("/").ifBlank { "image.$extLabel" }
+            tvPrevCustom.text = "${customPrefix}${nStr}.$extLabel"
+            tvPrevTemplate.text = filenameTemplate
+                .replace("{site}", extractUrlHost(sampleUrl).ifBlank { "site" })
+                .replace("{date}", dateOnly)
+                .replace("{n}", customStartNum.toString()) + ".$extLabel"
+
+            rbOrder.isChecked = priorityMode == "order"
+            rbSpeed.isChecked = priorityMode == "speed"
+            rbDef.isChecked = filenameRule == "default"
+            rbOrig.isChecked = filenameRule == "original"
+            rbCustom.isChecked = filenameRule == "custom"
+            rbTemplate.isChecked = filenameRule == "template"
+
+            rbExtOrig.isChecked = selectedFormat == "original"
+            rbExtJpg.isChecked = selectedFormat == "jpeg"
+            rbExtPng.isChecked = selectedFormat == "png"
+            rbExtWebp.isChecked = selectedFormat == "webp"
+        }
+
+        rbOrder.setOnClickListener { priorityMode = "order"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rbSpeed.setOnClickListener { priorityMode = "speed"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rbDef.setOnClickListener { filenameRule = "default"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rbOrig.setOnClickListener { filenameRule = "original"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rbCustom.setOnClickListener { filenameRule = "custom"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rbTemplate.setOnClickListener { filenameRule = "template"; saveGalleryPrefs(); refreshOptionPreviews() }
+
+        rbExtOrig.setOnClickListener { selectedFormat = "original"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
+        rbExtJpg.setOnClickListener { selectedFormat = "jpeg"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
+        rbExtPng.setOnClickListener { selectedFormat = "png"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
+        rbExtWebp.setOnClickListener { selectedFormat = "webp"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
+
+        dialog.findViewById<ImageButton>(R.id.btnEditCustomName).setOnClickListener {
+            val generatedPrefix = if (aiAutoFilenameEditorPending) {
+                aiAutoFilenameEditorPending = false
+                aiSuggestedFilenamePrefix
+            } else {
+                null
+            }
+            showCustomPrefixEditorDialog(generatedPrefix) {
+                filenameRule = "custom"
+                saveGalleryPrefs()
+                refreshOptionPreviews()
+                if (autoSelectAndOpenOptionsStarted) {
+                    autoDownloadHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                            dialog.findViewById<Button>(R.id.btnOptionsChooseFolder)?.performClick()
+                        }
+                    }, humanPauseMillis(1050L, 1450L))
+                }
+            }
+        }
+        dialog.findViewById<ImageButton>(R.id.btnEditTemplateName).setOnClickListener {
+            showTemplateEditorDialog {
+                filenameRule = "template"
+                saveGalleryPrefs()
+                refreshOptionPreviews()
+            }
+        }
+
+        dialog.findViewById<ImageButton>(R.id.btnOptionsBack).setOnClickListener {
+            dialog.dismiss()
+            if (autoSelectAndOpenOptionsStarted && isGalleryAiAutoFlowActive()) {
+                stopGalleryAiAutoFlow()
+            }
+        }
+        dialog.setOnCancelListener {
+            if (autoSelectAndOpenOptionsStarted && isGalleryAiAutoFlowActive()) {
+                stopGalleryAiAutoFlow()
+            }
+        }
+        dialog.findViewById<Button>(R.id.btnOptionsChooseFolder).setOnClickListener {
+            dialog.dismiss()
+            showDownloadDestinationDialog(targets)
+        }
+        dialog.findViewById<Button>(R.id.btnOptionsZip).setOnClickListener {
+            dialog.dismiss()
+            runSaveZip(targets)
+        }
+
+        refreshOptionPreviews()
+        dialog.show()
+
+        if (autoSelectAndOpenOptionsStarted && !aiAutoFilenameEditorOpened &&
+            aiSuggestedFilenamePrefix.isNotBlank()
+        ) {
+            aiAutoFilenameEditorOpened = true
+            autoDownloadHandler.postDelayed({
+                if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                    rbCustom.performClick()
+                    autoDownloadHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed && dialog.isShowing && autoSelectAndOpenOptionsStarted) {
+                            dialog.findViewById<ImageButton>(R.id.btnEditCustomName).performClick()
+                        }
+                    }, humanPauseMillis(450L, 750L))
+                }
+            }, humanPauseMillis(900L, 1250L))
+        } else if (autoSelectAndOpenOptionsStarted && aiSuggestedFilenamePrefix.isBlank()) {
+            autoDownloadHandler.postDelayed({
+                if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                    dialog.findViewById<Button>(R.id.btnOptionsChooseFolder)?.performClick()
+                }
+            }, humanPauseMillis(1000L, 1350L))
+        }
+    }
+
+    private fun showCustomPrefixEditorDialog(
+        autoTypedPrefix: String? = null,
+        onSaved: () -> Unit
+    ) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(44, 24, 44, 12)
+        }
+        val etPrefix = EditText(this).apply {
+            hint = "بادئة اسم الملف (مثال: pixiv)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+            setText(customPrefix)
+        }
+        val etStart = EditText(this).apply {
+            hint = "رقم البداية"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(customStartNum.toString())
+        }
+        val cbZeroPad = CheckBox(this).apply {
+            text = "حشو بالأصفار (sample001.png)"
+            isChecked = customZeroPad
+        }
+        val btnAutoFill = Button(this).apply {
+            text = "إكمال الإدخال من عنوان الصفحة"
+            setOnClickListener {
+                val safe = pageTitle.replace(Regex("[^\\w\\u0600-\\u06FF]+"), " ").trim()
+                if (safe.isNotEmpty()) etPrefix.setText(safe.take(24))
+            }
+        }
+        layout.addView(etPrefix)
+        layout.addView(etStart)
+        layout.addView(cbZeroPad)
+        layout.addView(btnAutoFill)
+
+        if (!autoTypedPrefix.isNullOrBlank()) {
+            layout.addView(Button(this).apply {
+                text = "إعادة النقر على مفاتيح الكيبورد"
+                setOnClickListener {
+                    etPrefix.text.clear()
+                    pendingAutoKeyboardText = autoTypedPrefix
+                    autoKeyboardTypingStarted = false
+                    accessibilityPromptShown = false
+                    keyboardServiceStartRetries = 0
+                    tryStartPendingKeyboardTyping()
+                }
+            })
+        }
+
+        var editorSaved = false
+        val editor = AlertDialog.Builder(this)
+            .setTitle("تخصيص اسم الملف")
+            .setView(layout)
+            .setPositiveButton("حفظ") { _, _ ->
+                editorSaved = true
+                customPrefix = etPrefix.text.toString().trim().ifEmpty { "prefix" }
+                customStartNum = etStart.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
+                customZeroPad = cbZeroPad.isChecked
+                pendingAutoKeyboardText = ""
+                autoKeyboardTypingStarted = false
+                onSaved()
+            }
+            .setNegativeButton("إلغاء", null)
+            .create()
+
+        editor.setOnShowListener {
+            activeAutoNameEditor = editor
+            editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            etPrefix.requestFocus()
+            etPrefix.setSelection(etPrefix.text.length)
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            etPrefix.postDelayed({
+                imm?.showSoftInput(etPrefix, InputMethodManager.SHOW_IMPLICIT)
+            }, 260L)
+
+            if (!autoTypedPrefix.isNullOrBlank()) {
+                etPrefix.text.clear()
+                pendingAutoKeyboardText = autoTypedPrefix
+                autoKeyboardTypingStarted = false
+                accessibilityPromptShown = false
+                keyboardServiceStartRetries = 0
+                autoDownloadHandler.postDelayed({
+                    tryStartPendingKeyboardTyping()
+                }, 900L)
+            }
+        }
+        editor.setOnDismissListener {
+            if (activeAutoNameEditor === editor) activeAutoNameEditor = null
+            if (!editorSaved && autoSelectAndOpenOptionsStarted && isGalleryAiAutoFlowActive()) {
+                stopGalleryAiAutoFlow()
+            }
+            pendingAutoKeyboardText = ""
+            autoKeyboardTypingStarted = false
+            KeyboardTapAccessibilityService.cancelTyping()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(etPrefix.windowToken, 0)
+        }
+        editor.show()
+    }
+
+    private fun tryStartPendingKeyboardTyping() {
+        val titleToType = pendingAutoKeyboardText
+        val editor = activeAutoNameEditor
+        if (titleToType.isBlank() || editor == null || !editor.isShowing || autoKeyboardTypingStarted) return
+
+        if (!KeyboardTapAccessibilityService.isEnabled(this)) {
+            if (!accessibilityPromptShown) {
+                accessibilityPromptShown = true
+                AlertDialog.Builder(this)
+                    .setTitle("السماح بالنقر الحقيقي على الكيبورد")
+                    .setMessage(
+                        "أندرويد يمنع التطبيق العادي من لمس لوحة مفاتيح النظام. لتطبيق طلبك بالنقر على كل حرف فعلياً، فعّل خدمة Ofoq Keyboard Tapper من إعدادات إمكانية الوصول. الخدمة مخصّصة لنقر أزرار الكيبورد أثناء كتابة العنوان فقط، ولا تقرأ محتوى الصفحات أو ترسل بيانات الشاشة."
+                    )
+                    .setPositiveButton("فتح إعدادات إمكانية الوصول") { _, _ ->
+                        try {
+                            startActivity(Intent(this, KeyboardSetupActivity::class.java))
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "تعذر فتح إعدادات إمكانية الوصول", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNegativeButton("سأكتب العنوان يدوياً") { _, _ ->
+                        pendingAutoKeyboardText = ""
+                    }
+                    .show()
+            }
+            return
+        }
+
+        autoKeyboardTypingStarted = true
+        val started = KeyboardTapAccessibilityService.startTyping(titleToType) { success, message ->
+            runOnUiThread {
+                autoKeyboardTypingStarted = false
+                if (success) {
+                    pendingAutoKeyboardText = ""
+                    Toast.makeText(this, "اكتملت كتابة العنوان بالنقر على أزرار الكيبورد فعلياً", Toast.LENGTH_LONG).show()
+                    activeAutoNameEditor?.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick()
+                } else {
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        if (!started) {
+            autoKeyboardTypingStarted = false
+            keyboardServiceStartRetries++
+            if (keyboardServiceStartRetries <= 6) {
+                autoDownloadHandler.postDelayed({
+                    tryStartPendingKeyboardTyping()
+                }, 700L)
+            } else {
+                keyboardServiceStartRetries = 0
+                Toast.makeText(
+                    this,
+                    "خدمة نقر لوحة المفاتيح لم تبدأ بعد. افتح إعداد إمكانية الوصول وتأكد من تفعيل Ofoq Keyboard Tapper، ثم اضغط إعادة النقر.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        } else {
+            keyboardServiceStartRetries = 0
+        }
+    }
+
+    private fun showAiSuggestedTagsDialog() {
+        if (aiSuggestedPixivTags.isEmpty()) {
+            Toast.makeText(this, "لم يتم استخراج وسوم بعد", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val message = buildString {
+            if (aiVisionModel.isNotBlank()) {
+                append("نموذج التحليل المستخدم: ")
+                append(aiVisionModel)
+                append("\n\n")
+            }
+            append(
+                if (aiVisionModel.isNotBlank()) "وسوم تحليل OpenRouter AI:"
+                else "وسوم التصنيف المحلي الاحتياطي (ML Kit):"
+            )
+            append("\n")
+            if (aiVisionError.isNotBlank()) {
+                append("ملاحظة التحليل: ")
+                append(aiVisionError)
+                append("\n\n")
+            }
+            append(
+                if (aiVisionTags.isEmpty()) "لا توجد وسوم بصرية من النموذج."
+                else aiVisionTags.joinToString("  ") { "#$it" }
+            )
+            append("\n\nوسوم صفحة Pixiv الأصلية:")
+            append("\n")
+            append(
+                if (pixivSourceTags.isEmpty()) "لا توجد وسوم أصلية من الصفحة."
+                else pixivSourceTags.joinToString("  ") { "#$it" }
+            )
+            append("\n\nالوسوم النهائية المستخدمة:")
+            append("\n")
+            append(aiSuggestedPixivTags.joinToString("  ") { "#$it" })
+        }
+
+        val content = ScrollView(this).apply {
+            isFillViewport = false
+            setPadding(20, 8, 20, 8)
+            addView(TextView(this@GalleryActivity).apply {
+                text = message
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(4, 8, 4, 8)
+                setTextIsSelectable(true)
+            })
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("الوسوم المستخرجة (" + aiSuggestedPixivTags.size + ")")
+            .setView(content)
+            .setPositiveButton("نسخ الوسوم النهائية") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText(
+                        "Ofoq AI tags",
+                        aiSuggestedPixivTags.joinToString(" ") { "#$it" }
+                    )
+                )
+                Toast.makeText(this, "تم نسخ الوسوم", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("نسخ وسوم AI فقط") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText("Ofoq AI visual tags", aiVisionTags.joinToString(" ") { "#$it" })
+                )
+                Toast.makeText(this, "تم نسخ وسوم AI فقط", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun savePixivTagsSidecar(
+        subFolder: String,
+        allowEmptyTags: Boolean = false
+    ): Boolean {
+        val resolvedTitle = aiSuggestedPixivTitle.ifBlank { pageTitle }.ifBlank { "Pixiv_Collection" }
+        if (!allowEmptyTags && (aiSuggestedPixivTags.isEmpty() || resolvedTitle.isBlank())) return false
+        val content = buildString {
+            appendLine("Title: $resolvedTitle")
+            if (AppSessionData.pendingPixivAuthor.isNotBlank()) {
+                appendLine("Author: ${AppSessionData.pendingPixivAuthor}")
+            }
+            if (pageUrl.isNotBlank()) appendLine("Source: $pageUrl")
+            appendLine("Images: ${humanAutoSelectionTargets.size}")
+            appendLine()
+            appendLine("AI / Pixiv tags:")
+            appendLine(aiSuggestedPixivTags.joinToString(" ") { "#$it" })
+        }
+        val name = aiAutoTagsFileName.ifBlank {
+            PixivFoldersStore.toSafeDirName(resolvedTitle).take(48) + "_tags.txt"
+        }
+        return ImageNetworkHelper.saveTextFileToDownloads(
+            context = this,
+            fileName = name,
+            textContent = content,
+            subFolder = subFolder
+        )
+    }
+
+    private fun showTemplateEditorDialog(onSaved: () -> Unit) {
+        val etTemplate = EditText(this).apply {
+            hint = "{site}_{date}_{n}"
+            setText(filenameTemplate)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("تعديل قالب التسمية")
+            .setMessage("المتغيرات المتاحة: {site}, {date}, {n}, {orig}")
+            .setView(etTemplate)
+            .setPositiveButton("حفظ") { _, _ ->
+                filenameTemplate = etTemplate.text.toString().trim().ifEmpty { "{site}_{date}_{n}" }
+                onSaved()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun showDownloadDestinationDialog(targets: List<String>) {
+        if (targets.isEmpty()) return
+
+        val autoChooseNewFolder = autoSelectAndOpenOptionsStarted
+        val dialog = Dialog(this)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(12))
+        }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+            background = roundedBackground("#171923", 26, "#303746", 1)
+        }
+
+        val handle = View(this).apply {
+            background = roundedBackground("#26B6D4", 4)
+        }
+        content.addView(handle, LinearLayout.LayoutParams(dp(42), dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(16)
+        })
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val titleView = TextView(this).apply {
+            text = "مجلد الحفظ"
+            setTextColor(Color.WHITE)
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val subtitle = TextView(this).apply {
+            text = "اختر مكان حفظ ${targets.size} صورة"
+            setTextColor(Color.parseColor("#A7AFBF"))
+            textSize = 12f
+            setPadding(0, dp(4), 0, 0)
+        }
+        titleColumn.addView(titleView)
+        titleColumn.addView(subtitle)
+        header.addView(titleColumn)
+
+        val countBadge = TextView(this).apply {
+            text = targets.size.toString()
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            background = roundedBackground("#26374B", 18, "#3A708A", 1)
+        }
+        header.addView(countBadge, LinearLayout.LayoutParams(dp(42), dp(38)))
+        content.addView(header)
+
+        val hint = TextView(this).apply {
+            text = if (autoChooseNewFolder) {
+                "سيختار AI Auto «مجلد جديد» ثم ينشئ Downloads/WebImage خارج OfoqImages."
+            } else {
+                "WebImage مجلد مستقل داخل Downloads، وليس داخل OfoqImages."
+            }
+            setTextColor(Color.parseColor("#7DD3FC"))
+            textSize = 12f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground("#10232D", 12, "#24566A", 1)
+        }
+        content.addView(hint, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(14); bottomMargin = dp(12) })
+
+        val grid = GridLayout(this).apply {
+            columnCount = 2
+            rowCount = 3
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            useDefaultMargins = false
+        }
+        content.addView(grid, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        lateinit var newFolderTile: View
+        fun addTile(
+            icon: String,
+            label: String,
+            pathLabel: String,
+            detail: String,
+            highlighted: Boolean = false,
+            action: () -> Unit
+        ): View {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(10), dp(12), dp(10), dp(10))
+                background = roundedBackground(
+                    if (highlighted) "#102B38" else "#20232D",
+                    18,
+                    if (highlighted) "#19B6D2" else "#363C4A",
+                    if (highlighted) 2 else 1
+                )
+                setOnClickListener {
+                    dialog.dismiss()
+                    action()
+                }
+            }
+
+            val iconCircle = TextView(this).apply {
+                text = icon
+                gravity = Gravity.CENTER
+                setTextColor(if (highlighted) Color.parseColor("#67E8F9") else Color.parseColor("#D6E2F1"))
+                textSize = if (icon.length > 2) 18f else 26f
+                typeface = Typeface.DEFAULT_BOLD
+                background = roundedBackground(
+                    if (highlighted) "#16465A" else "#303543",
+                    17
+                )
+            }
+            card.addView(iconCircle, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(8)
+            })
+
+            val labelView = TextView(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }
+            card.addView(labelView, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+
+            val pathView = TextView(this).apply {
+                text = pathLabel
+                setTextColor(if (highlighted) Color.parseColor("#7DD3FC") else Color.parseColor("#A7AFBF"))
+                textSize = 10.5f
+                gravity = Gravity.CENTER
+                maxLines = 2
+                setPadding(0, dp(4), 0, 0)
+            }
+            card.addView(pathView, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+
+            val detailView = TextView(this).apply {
+                text = detail
+                setTextColor(if (highlighted) Color.parseColor("#67E8F9") else Color.parseColor("#8D96A8"))
+                textSize = 10f
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding(0, dp(4), 0, 0)
+            }
+            card.addView(detailView, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+
+            val index = grid.childCount
+            val lp = GridLayout.LayoutParams(
+                GridLayout.spec(index / 2, 1f),
+                GridLayout.spec(index % 2, 1f)
+            ).apply {
+                width = 0
+                height = dp(150)
+                setMargins(dp(5), dp(5), dp(5), dp(5))
+            }
+            grid.addView(card, lp)
+            return card
+        }
+
+        addTile(
+            icon = "▧",
+            label = "WebImage",
+            pathLabel = "Downloads/WebImage/اسم المجموعة",
+            detail = "مجلد جديد مستقل لكل عملية حفظ"
+        ) {
+            promptCustomFolderAndSave(targets, autoCreateWebImage = true)
+        }
+
+        addTile(
+            icon = "▣",
+            label = "OfoqImages",
+            pathLabel = "Downloads/OfoqImages",
+            detail = "المجلد الافتراضي"
+        ) {
+            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+            runSaveToDevice(targets, ImageNetworkHelper.OFOQ_IMAGES_FOLDER)
+        }
+
+        newFolderTile = addTile(
+            icon = "+",
+            label = "مجلد جديد",
+            pathLabel = if (autoChooseNewFolder) "Downloads/WebImage" else "داخل Downloads",
+            detail = if (autoChooseNewFolder) "سيُنشأ باسم WebImage" else "إنشاء مجلد مستقل",
+            highlighted = autoChooseNewFolder
+        ) {
+            val useAiAutoFolderName = autoSelectAndOpenOptionsStarted
+            if (!useAiAutoFolderName && isGalleryAiAutoFlowActive()) {
+                stopGalleryAiAutoFlow()
+            }
+            promptCustomFolderAndSave(targets, autoCreateWebImage = useAiAutoFolderName)
+        }
+
+        addTile(
+            icon = "ZIP",
+            label = "ملف ZIP",
+            pathLabel = "Downloads/OfoqImages",
+            detail = "ضغط الصور في ملف واحد"
+        ) {
+            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+            runSaveZip(targets)
+        }
+
+        addTile(
+            icon = "☁",
+            label = "ImgBB سحابي",
+            pathLabel = "حفظ وفتح ImgBB",
+            detail = "المسار اليدوي القديم"
+        ) {
+            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+            runSaveAndOpenImgbb(targets)
+        }
+
+        addTile(
+            icon = "↗",
+            label = "مشاركة",
+            pathLabel = "عبر التطبيقات",
+            detail = "مشاركة الصور المحددة"
+        ) {
+            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+            runSaveAndShare(targets)
+        }
+
+        val footer = TextView(this).apply {
+            text = if (autoChooseNewFolder) {
+                "سيضغط AI Auto على «مجلد جديد»، يحفظ الصور، ثم يفتح Freeimage لإكمال الرفع."
+            } else {
+                "اختر الوجهة المطلوبة. مجلد WebImage مستقل عن OfoqImages."
+            }
+            setTextColor(Color.parseColor("#8993A5"))
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(2))
+        }
+        content.addView(footer, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        scroll.addView(content, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        dialog.setContentView(scroll)
+        dialog.setOnCancelListener {
+            if (autoChooseNewFolder && isGalleryAiAutoFlowActive()) {
+                stopGalleryAiAutoFlow()
+            }
+        }
+        dialog.setOnShowListener {
+            dialog.window?.apply {
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    min((resources.displayMetrics.heightPixels * 0.84f).toInt(), dp(680))
+                )
+                setGravity(Gravity.BOTTOM)
+                addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                setDimAmount(0.68f)
+            }
+            if (autoChooseNewFolder) {
+                newFolderTile.postDelayed({
+                    if (dialog.isShowing && isGalleryAiAutoFlowActive()) {
+                        newFolderTile.performClick()
+                    }
+                }, humanPauseMillis(1000L, 1450L))
+            }
+        }
+        dialog.show()
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun roundedBackground(
+        color: String,
+        radiusDp: Int,
+        strokeColor: String? = null,
+        strokeWidthDp: Int = 0
+    ): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(color))
+            cornerRadius = dp(radiusDp).toFloat()
+            if (!strokeColor.isNullOrBlank() && strokeWidthDp > 0) {
+                setStroke(dp(strokeWidthDp), Color.parseColor(strokeColor))
+            }
+        }
+    }
+
+    private fun buildWebImageBatchFolderName(targets: List<String>): String {
+        val singleImageName = targets.firstOrNull()?.let { url ->
+            url.substringBefore("?").substringAfterLast("/")
+                .substringBeforeLast(".")
+        }.orEmpty()
+
+        val preferredName = when {
+            customPrefix.isNotBlank() -> customPrefix
+            aiSuggestedPixivTitle.isNotBlank() -> aiSuggestedPixivTitle
+            targets.size == 1 && singleImageName.isNotBlank() -> singleImageName
+            pageTitle.isNotBlank() -> pageTitle
+            else -> "Image_Set"
+        }
+
+        val safeName = preferredName
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.')
+            .take(48)
+            .ifBlank { "Image_Set" }
+
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        return "${safeName}_$stamp"
+    }
+
+    private fun promptCustomFolderAndSave(
+        targets: List<String>,
+        autoCreateWebImage: Boolean = false
+    ) {
+        val suggestedBatchFolder = if (autoCreateWebImage) {
+            buildWebImageBatchFolderName(targets)
+        } else {
+            "MyCollection"
+        }
+        val etFolder = EditText(this).apply {
+            hint = "اسم مجلد هذه المجموعة"
+            setText(suggestedBatchFolder)
+            clearFocus()
+        }
+        val folderDialog = AlertDialog.Builder(this)
+            .setTitle("مجلد جديد")
+            .setMessage(
+                if (autoCreateWebImage) {
+                    "سيتم إنشاء مجلد جديد لهذه المجموعة فقط داخل Downloads/WebImage. الصور وملف الوسوم لهذه الدفعة سيبقون معًا، وكل دفعة لاحقة ستحصل على مجلد منفصل."
+                } else {
+                    "أدخل اسم المجلد الذي تريد إنشاءه داخل Downloads."
+                }
+            )
+            .setView(etFolder)
+            .setPositiveButton("إنشاء وحفظ") { _, _ ->
+                val entered = etFolder.text.toString().trim()
+                val folder = if (autoCreateWebImage) {
+                    val safeBatchName = entered
+                        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .trim('.')
+                        .take(48)
+                        .ifBlank { suggestedBatchFolder }
+                    "${ImageNetworkHelper.WEB_IMAGE_FOLDER}/$safeBatchName"
+                } else {
+                    entered.ifEmpty { "MyCollection" }
+                }
+                runSaveToDevice(targets, folder)
+            }
+            .setNegativeButton("إلغاء") { _, _ ->
+                if (autoCreateWebImage && isGalleryAiAutoFlowActive()) {
+                    stopGalleryAiAutoFlow()
+                }
+            }
+            .create()
+
+        folderDialog.setOnShowListener {
+            folderDialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            if (autoCreateWebImage && autoSelectAndOpenOptionsStarted) {
+                folderDialog.getButton(AlertDialog.BUTTON_POSITIVE).postDelayed({
+                    if (folderDialog.isShowing && isGalleryAiAutoFlowActive()) {
+                        folderDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                    }
+                }, humanPauseMillis(950L, 1400L))
+            }
+        }
+        folderDialog.setOnCancelListener {
+            if (autoCreateWebImage && isGalleryAiAutoFlowActive()) {
+                stopGalleryAiAutoFlow()
+            }
+        }
+        folderDialog.show()
+    }
+
+    private fun runSaveToDevice(targets: List<String>, subFolder: String = ImageNetworkHelper.OFOQ_IMAGES_FOLDER) {
+        val targetFolder = if (subFolder == ImageNetworkHelper.WEB_IMAGE_FOLDER) {
+            "${ImageNetworkHelper.WEB_IMAGE_FOLDER}/${buildWebImageBatchFolderName(targets)}"
+        } else {
+            subFolder
+        }
+        val isAiAutoSave = autoSelectAndOpenOptionsStarted
+        if (isAiAutoSave) {
+            aiAutoSaveInProgress = true
+            refreshGalleryAiAutoButton()
+        }
+        btnDownloadSelected.isEnabled = false
+        btnDownloadSelected.text = "جاري التحميل..."
+        if (isAiAutoSave) {
+            Toast.makeText(
+                this,
+                "AI Auto: جاري إنشاء مجلد Downloads/$targetFolder أولاً، ثم حفظ الصور داخله.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        worker.execute {
+            var ok = 0
+            var retriedSuccessCount = 0
+            val failedImageNumbers = mutableListOf<Int>()
+            val failedReasons = mutableListOf<String>()
+            val savedUris = mutableListOf<Uri>()
+            val savedFileNames = mutableListOf<String>()
+
+            val folderPreparedBeforeImages = if (isAiAutoSave) {
+                try {
+                    savePixivTagsSidecar(targetFolder, allowEmptyTags = true)
+                } catch (_: Exception) {
+                    false
+                }
+            } else {
+                false
+            }
+
+            if (isAiAutoSave && !folderPreparedBeforeImages) {
+                runOnUiThread {
+                    btnDownloadSelected.isEnabled = true
+                    updateSelectionUi()
+                    finishGalleryAiAutoFlow()
+                    AlertDialog.Builder(this)
+                        .setTitle("تعذر إنشاء مجلد الدفعة")
+                        .setMessage(
+                            "لم يستطع أفق إنشاء Downloads/$targetFolder قبل تنزيل الصور. لم نبدأ تنزيل الصور ولم نفتح Freeimage."
+                        )
+                        .setPositiveButton("حسنًا", null)
+                        .show()
+                }
+                return@execute
+            }
+
+            targets.forEachIndexed { idx, url ->
+                val customBase = buildFormattedBaseName(url, idx)
+                var savedResult: Pair<String, Uri?>? = null
+                var attempts = 0
+                var lastError = ""
+
+                while (attempts < 3 && savedResult?.first.isNullOrBlank()) {
+                    attempts++
+                    try {
+                        savedResult = ImageNetworkHelper.saveImageToDownloadsWithUri(
+                            this,
+                            url,
+                            pageUrl,
+                            selectedFormat,
+                            customBase,
+                            targetFolder
+                        )
+                        if (savedResult?.first.isNullOrBlank()) {
+                            lastError = "تعذر تنزيل الصورة من المصدر أو إنشاء ملف الحفظ"
+                        }
+                    } catch (error: Exception) {
+                        lastError = error.message ?: error.javaClass.simpleName
+                    }
+
+                    if (savedResult?.first.isNullOrBlank() && attempts < 3) {
+                        try {
+                            Thread.sleep(650L * attempts)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            lastError = "تم إيقاف عملية الحفظ"
+                            break
+                        }
+                    }
+                }
+
+                val successfulResult = savedResult
+                val savedName = successfulResult?.first
+                if (savedName.isNullOrBlank()) {
+                    failedImageNumbers.add(idx + 1)
+                    if (lastError.isNotBlank()) {
+                        failedReasons.add("الصورة ${idx + 1}: $lastError")
+                    }
+                } else {
+                    ok++
+                    savedFileNames.add(savedName)
+                    successfulResult?.second?.let(savedUris::add)
+                    if (attempts > 1) retriedSuccessCount++
+                }
+            }
+
+            val tagsSaved = if (isAiAutoSave) {
+                folderPreparedBeforeImages
+            } else {
+                try {
+                    savePixivTagsSidecar(targetFolder)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            val allImagesVerifiedInTargetFolder = isAiAutoSave &&
+                savedUris.size == targets.size &&
+                ImageNetworkHelper.verifySavedFilesInDownloadsFolder(this, savedUris, targetFolder)
+
+            runOnUiThread {
+                btnDownloadSelected.isEnabled = true
+                updateSelectionUi()
+
+                val webImageBatchPrefix = "${ImageNetworkHelper.WEB_IMAGE_FOLDER}/"
+                val localBatchFolderConfirmed = isAiAutoSave &&
+                    targetFolder.startsWith(webImageBatchPrefix) &&
+                    targetFolder.removePrefix(webImageBatchPrefix).isNotBlank() &&
+                    folderPreparedBeforeImages &&
+                    allImagesVerifiedInTargetFolder &&
+                    savedUris.size == targets.size &&
+                    savedFileNames.size == targets.size &&
+                    savedUris.distinct().size == targets.size &&
+                    failedImageNumbers.isEmpty()
+
+                if (localBatchFolderConfirmed) {
+                    AppSessionData.resetPendingFreeimageUpload()
+                    AppSessionData.pendingFreeimageBatchId = "ofoq_ai_auto_${System.currentTimeMillis()}"
+                    AppSessionData.pendingFreeimageExpectedCount = savedUris.size
+                    AppSessionData.pendingFreeimageFileNames = savedFileNames.toList()
+                    AppSessionData.pendingFreeimageBatchUris = savedUris.toList()
+                    AppSessionData.pendingFreeimageLocalFolderPath = "Downloads/$targetFolder"
+                    AppSessionData.pendingFreeimageSavedCount = savedUris.size
+                    AppSessionData.pendingFreeimageLocalFolderReady = true
+                    AppSessionData.pendingFreeimageAlbumTitle = (
+                        customPrefix.ifBlank {
+                            aiSuggestedPixivTitle.ifBlank { pageTitle }
+                        }
+                    ).replace(Regex("\\s+"), " ").trim().take(80).ifBlank { "OfoqImages" }
+                    AppSessionData.pendingFreeimageAlbumDescription =
+                        PixivFoldersStore.extractEnglishOnlyTags(aiSuggestedPixivTags, 30)
+                            .joinToString(", ")
+                    AppSessionData.pendingFreeimageAutoUpload = true
+                    AppSessionData.aiAutoTaskRunning = true
+                    AppSessionData.galleryAiAutoActive = false
+                    autoSelectAndOpenOptionsPending = false
+                    autoSelectAndOpenOptionsStarted = false
+                    aiAutoSaveInProgress = false
+                    refreshGalleryAiAutoButton()
+
+                    Toast.makeText(
+                        this,
+                        "أكد Android وجود مجلد Downloads/$targetFolder، وتأكدنا من حفظ الصور كلها داخله (${savedUris.size}/${targets.size}). الآن فقط نفتح Freeimage لمتابعة AI Auto.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    val browserIntent = Intent(this, BrowserActivity::class.java).apply {
+                        putExtra(BrowserActivity.EXTRA_INITIAL_URL, "https://freeimage.host/upload")
+                        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    startActivity(browserIntent)
+                    finish()
+                    return@runOnUiThread
+                }
+
+                if (isAiAutoSave) {
+                    finishGalleryAiAutoFlow()
+                }
+
+                val resultText = buildString {
+                    append("نتيجة حفظ الصور: $ok من ${targets.size}")
+                    if (failedImageNumbers.isNotEmpty()) {
+                        append("\nفشل حفظ ${failedImageNumbers.size} صورة (الأرقام: ${failedImageNumbers.joinToString(", ")})")
+                    }
+                    if (isAiAutoSave && !folderPreparedBeforeImages) {
+                        append("\nتعذر إنشاء مجلد الدفعة أو لم يؤكد Android مسار Downloads/WebImage؛ لم نفتح Freeimage.")
+                    } else if (isAiAutoSave && !allImagesVerifiedInTargetFolder) {
+                        append("\nAndroid لم يؤكد أن كل الصور موجودة داخل مجلد الدفعة نفسه؛ لذلك لم نفتح Freeimage.")
+                    }
+                    if (retriedSuccessCount > 0) {
+                        append("\nنجحت $retriedSuccessCount صورة بعد إعادة المحاولة")
+                    }
+                    append("\nالمجلد: Downloads/$targetFolder")
+                    append(
+                        if (tagsSaved) "\nملف الوسوم: محفوظ"
+                        else "\nملف الوسوم: تعذر حفظه"
+                    )
+                    if (failedReasons.isNotEmpty()) {
+                        append("\n")
+                        append(failedReasons.take(3).joinToString("\n"))
+                    }
+                }
+
+                if (failedImageNumbers.isNotEmpty() || !tagsSaved ||
+                    (isAiAutoSave && savedUris.size != targets.size) ||
+                    (isAiAutoSave && !localBatchFolderConfirmed)
+                ) {
+                    AlertDialog.Builder(this)
+                        .setTitle("اكتمل الحفظ مع وجود ملاحظات")
+                        .setMessage(resultText)
+                        .setPositiveButton("حسنًا", null)
+                        .show()
+                } else {
+                    Toast.makeText(this, resultText.replace("\n", " · "), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun runSaveZip(targets: List<String>) {
+        Toast.makeText(this, "جاري إنشاء ملف ZIP...", Toast.LENGTH_SHORT).show()
+        worker.execute {
+            val baseNames = targets.mapIndexed { idx, url -> buildFormattedBaseName(url, idx) }
+            val zipName = ImageNetworkHelper.exportZipToDownloads(this, targets, pageUrl, baseNames, "OfoqImages")
+            val tagsSaved = savePixivTagsSidecar("OfoqImages")
+            runOnUiThread {
+                if (zipName != null) {
+                    Toast.makeText(
+                        this,
+                        if (tagsSaved) "تم حفظ $zipName وملف الوسوم المنفصل في Downloads/OfoqImages"
+                        else "تم حفظ $zipName في Downloads/OfoqImages",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(this, "تعذر إنشاء ملف ZIP", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun runSaveAndOpenImgbb(targets: List<String>) {
+        showImgbbAlbumAndTitleDialog(targets)
+    }
+
+    private fun showImgbbAlbumAndTitleDialog(targets: List<String>) {
+        val albums = ImgbbAlbumsStore.getAlbums(this)
+        val albumChoices = mutableListOf("بدون ألبوم")
+        albums.forEach { albumChoices.add(it.title) }
+        albumChoices.add("+ إنشاء ألبوم ImgBB جديد")
+        albumChoices.add("إدارة الألبومات وتعديل العناوين")
+
+        val albumDialog = AlertDialog.Builder(this)
+            .setTitle("ImgBB — اختر الألبوم (${targets.size} صورة)")
+            .setItems(albumChoices.toTypedArray()) { _, which ->
+                when {
+                    which == 0 -> promptImgbbTitleAndUpload(targets, null, createRemoteAlbumAfterUpload = false)
+                    which in 1..albums.size -> promptImgbbTitleAndUpload(
+                        targets, albums[which - 1], createRemoteAlbumAfterUpload = false
+                    )
+                    which == albums.size + 1 -> promptImgbbTitleAndUpload(
+                        targets, null, createRemoteAlbumAfterUpload = true
+                    )
+                    else -> showImgbbAlbumsManagerDialog()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .create()
+
+        albumDialog.setOnShowListener {
+            if (autoSelectAndOpenOptionsStarted) {
+                val createAlbumPosition = albums.size + 1
+                albumDialog.listView.postDelayed({
+                    if (albumDialog.isShowing && albumDialog.listView.count > createAlbumPosition) {
+                        albumDialog.listView.performItemClick(
+                            null,
+                            createAlbumPosition,
+                            albumDialog.listView.adapter.getItemId(createAlbumPosition)
+                        )
+                    }
+                }, 550L)
+            }
+        }
+        albumDialog.show()
+    }
+
+    private fun promptCreateImgbbAlbumDialog(onCreated: (ImgbbAlbumRecord?) -> Unit) {
+        val etAlbumName = EditText(this).apply {
+            hint = "عنوان ألبوم ImgBB الجديد"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("إنشاء ألبوم ImgBB جديد")
+            .setView(etAlbumName)
+            .setPositiveButton("إنشاء الألبوم") { _, _ ->
+                val created = ImgbbAlbumsStore.createAlbum(this, etAlbumName.text.toString())
+                if (created != null) {
+                    Toast.makeText(this, "تم إنشاء ألبوم: ${created.title}", Toast.LENGTH_SHORT).show()
+                    onCreated(created)
+                } else {
+                    Toast.makeText(this, "يرجى إدخال عنوان صالح للألبوم", Toast.LENGTH_SHORT).show()
+                    onCreated(null)
+                }
+            }
+            .setNegativeButton("إلغاء") { _, _ -> onCreated(null) }
+            .show()
+    }
+
+    private fun promptImgbbTitleAndUpload(
+        targets: List<String>,
+        album: ImgbbAlbumRecord?,
+        createRemoteAlbumAfterUpload: Boolean = false
+    ) {
+        val etTitle = EditText(this).apply {
+            hint = if (targets.size == 1) "عنوان الصورة على ImgBB" else "بادئة عنوان الصور (اختياري)"
+            setText(
+                ImgbbAlbumsStore.formatShortAlbumTitle(
+                    aiSuggestedPixivTitle.ifBlank { pageTitle }
+                ).take(60)
+            )
+        }
+        val subtitle = when {
+            album != null -> "الألبوم: ${album.title}"
+            createRemoteAlbumAfterUpload -> "سيتم إنشاء ألبوم بعد اكتمال رفع الصور"
+            else -> "بدون ألبوم"
+        }
+        val titleDialog = AlertDialog.Builder(this)
+            .setTitle("تعديل عنوان الصور — $subtitle")
+            .setView(etTitle)
+            .setPositiveButton("حفظ وفتح ImgBB") { _, _ ->
+                val deduped = ImgbbAlbumsStore.filterNotYetUploadedUrls(this, targets)
+                val freshTargets = deduped.first
+                val skippedCount = deduped.second
+                if (freshTargets.isEmpty()) {
+                    Toast.makeText(
+                        this,
+                        "جميع الصور المختارة ($skippedCount صورة) مرفوعة مسبقاً على ImgBB — تم منع التكرار تلقائياً",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setPositiveButton
+                }
+                val customTitle = etTitle.text.toString().trim()
+                val subFolder = if (album != null) {
+                    val safeDir = album.title.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_").take(36).ifBlank { "ImgBB" }
+                    "OfoqImages/ImgBB_$safeDir"
+                } else {
+                    "OfoqImages"
+                }
+                Toast.makeText(this, "جاري تجهيز ${freshTargets.size} صورة جديدة وفتح ImgBB...", Toast.LENGTH_SHORT).show()
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Ofoq ImgBB URLs", freshTargets.joinToString("\n")))
+                worker.execute {
+                    var ok = 0
+                    val savedUris = mutableListOf<Uri>()
+                    val savedSourceUrls = mutableListOf<String>()
+                    freshTargets.forEachIndexed { idx, url ->
+                        val itemTitle = when {
+                            customTitle.isNotEmpty() && freshTargets.size == 1 -> customTitle
+                            customTitle.isNotEmpty() -> "${customTitle}_${idx + 1}"
+                            else -> buildFormattedBaseName(url, idx)
+                        }
+                        val saved = ImageNetworkHelper.saveImageToDownloadsWithUri(this, url, pageUrl, selectedFormat, itemTitle, subFolder)
+                        if (saved?.second != null) {
+                            ok++
+                            savedUris.add(saved.second!!)
+                            savedSourceUrls.add(url)
+                        }
+                    }
+                    runOnUiThread {
+                        if (savedUris.isEmpty()) {
+                            Toast.makeText(
+                                this@GalleryActivity,
+                                "تعذر تجهيز أي صورة للرفع إلى ImgBB. لم يتم فتح المتصفح أو بدء إنشاء الألبوم.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            return@runOnUiThread
+                        }
+                        if (savedUris.size < freshTargets.size) {
+                            Toast.makeText(
+                                this@GalleryActivity,
+                                "تم تجهيز ${savedUris.size} صورة فقط من أصل ${freshTargets.size}. سيقتصر الرفع على الصور التي تم حفظها بنجاح.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        val shortTitle = ImgbbAlbumsStore.formatShortAlbumTitle(
+                            customTitle.ifBlank { album?.title ?: pageTitle }
+                        )
+                        val tagsCsv = ImgbbAlbumsStore.filterEnglishTagsCsv(
+                            aiSuggestedPixivTags,
+                            shortTitle,
+                            24
+                        )
+                        savePixivTagsSidecar(subFolder)
+                        val shouldCreateRemoteAlbum = createRemoteAlbumAfterUpload ||
+                            (album != null && album.albumUrl.isBlank())
+                        AppSessionData.pendingImgbbAlbumTitle = if (shouldCreateRemoteAlbum) shortTitle else null
+                        AppSessionData.pendingImgbbAlbumDesc = if (shouldCreateRemoteAlbum) tagsCsv else null
+                        AppSessionData.pendingImgbbImageUrls = if (shouldCreateRemoteAlbum) freshTargets.take(6) else emptyList()
+                        AppSessionData.pendingImgbbAlbumPrivacy = "public"
+                        AppSessionData.pendingImgbbBatchUris = savedUris
+                        AppSessionData.pendingImgbbSourceUrls = savedSourceUrls
+                        AppSessionData.pendingImgbbBatchFolderTitle = shortTitle
+                        AppSessionData.pendingImgbbBatchTotal = savedUris.size
+                        AppSessionData.pendingImgbbCreateAlbumAfterUpload = shouldCreateRemoteAlbum
+                        AppSessionData.pendingImgbbUploadStarted = false
+                        AppSessionData.pendingImgbbUploadFinished = false
+                        AppSessionData.pendingImgbbAlbumCreateStarted = false
+                        AppSessionData.pendingImgbbBaselineCaptured = false
+                        AppSessionData.pendingImgbbExistingImageKeys = emptyList()
+                        AppSessionData.pendingReturnPixivUrl = pageUrl
+
+                        val destUrl = if (!album?.albumUrl.isNullOrBlank()) {
+                            album!!.albumUrl
+                        } else {
+                            AppSettingsStore.getImgbbProfileUrl(this).ifBlank { "https://imgbb.com/" }
+                        }
+                        val skipMsg = if (skippedCount > 0) " (تم تخطي $skippedCount مرفوعة مسبقاً)" else ""
+                        Toast.makeText(
+                            this,
+                            "تم حفظ $ok صورة جديدة بعنوان مخصص$skipMsg — جاري فتح ImgBB",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        val intent = Intent(this, BrowserActivity::class.java).apply {
+                            putExtra(BrowserActivity.EXTRA_INITIAL_URL, destUrl)
+                            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        }
+                        autoSelectAndOpenOptionsStarted = false
+                        aiAutoFilenameEditorOpened = false
+                        startActivity(intent)
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .create()
+
+        titleDialog.setOnShowListener {
+            if (autoSelectAndOpenOptionsStarted) {
+                titleDialog.getButton(AlertDialog.BUTTON_POSITIVE).postDelayed({
+                    if (titleDialog.isShowing) {
+                        titleDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                    }
+                }, 650L)
+            }
+        }
+        titleDialog.show()
+    }
+
+    private fun showImgbbAlbumsManagerDialog() {
+        val albums = ImgbbAlbumsStore.getAlbums(this)
+        val rows = mutableListOf("+ إنشاء ألبوم جديد")
+        albums.forEach { alb ->
+            val count = ImgbbAlbumsStore.getItems(this, alb.id).size
+            rows.add("${alb.title} ($count صورة)")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("ألبومات ImgBB (${albums.size})")
+            .setItems(rows.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    promptCreateImgbbAlbumDialog { showImgbbAlbumsManagerDialog() }
+                } else {
+                    showImgbbAlbumActionsDialog(albums[which - 1])
+                }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun showImgbbAlbumActionsDialog(album: ImgbbAlbumRecord) {
+        val items = ImgbbAlbumsStore.getItems(this, album.id)
+        val actions = arrayOf(
+            "تعديل عنوان الألبوم",
+            "تعديل عناوين الصور (${items.size})",
+            "نسخ روابط صور الألبوم",
+            "فتح ImgBB في المتصفح",
+            "حذف الألبوم"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(album.title)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> {
+                        val etRename = EditText(this).apply { setText(album.title) }
+                        AlertDialog.Builder(this)
+                            .setTitle("تعديل عنوان الألبوم")
+                            .setView(etRename)
+                            .setPositiveButton("حفظ") { _, _ ->
+                                if (ImgbbAlbumsStore.renameAlbum(this, album.id, etRename.text.toString())) {
+                                    Toast.makeText(this, "تم تعديل عنوان الألبوم", Toast.LENGTH_SHORT).show()
+                                }
+                                showImgbbAlbumsManagerDialog()
+                            }
+                            .setNegativeButton("إلغاء", null)
+                            .show()
+                    }
+                    1 -> {
+                        if (items.isEmpty()) {
+                            Toast.makeText(this, "لا توجد صور داخل هذا الألبوم بعد", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val labels = items.map { it.title }.toTypedArray()
+                            AlertDialog.Builder(this)
+                                .setTitle("اختر صورة لتعديل عنوانها")
+                                .setItems(labels) { _, idx ->
+                                    val chosen = items[idx]
+                                    val etImgTitle = EditText(this).apply { setText(chosen.title) }
+                                    AlertDialog.Builder(this)
+                                        .setTitle("تعديل عنوان الصورة")
+                                        .setView(etImgTitle)
+                                        .setPositiveButton("حفظ") { _, _ ->
+                                            if (ImgbbAlbumsStore.renameItemTitle(this, chosen.id, etImgTitle.text.toString())) {
+                                                Toast.makeText(this, "تم تعديل عنوان الصورة", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        .setNegativeButton("إلغاء", null)
+                                        .show()
+                                }
+                                .setNegativeButton("رجوع", null)
+                                .show()
+                        }
+                    }
+                    2 -> {
+                        val links = items.joinToString("\n") { it.imageUrl }
+                        if (links.isEmpty()) {
+                            Toast.makeText(this, "لا توجد روابط لنسخها في هذا الألبوم", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText(album.title, links))
+                            Toast.makeText(this, "تم نسخ ${items.size} رابط من ألبوم ${album.title}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    3 -> {
+                        val destUrl = album.albumUrl.ifBlank { "https://imgbb.com/" }
+                        startActivity(Intent(this, BrowserActivity::class.java).apply {
+                            putExtra(BrowserActivity.EXTRA_INITIAL_URL, destUrl)
+                            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        })
+                    }
+                    4 -> {
+                        ImgbbAlbumsStore.deleteAlbum(this, album.id)
+                        Toast.makeText(this, "تم حذف الألبوم مع الإبقاء على الصور", Toast.LENGTH_SHORT).show()
+                        showImgbbAlbumsManagerDialog()
+                    }
+                }
+            }
+            .setNegativeButton("رجوع", null)
+            .show()
+    }
+
+    private fun runSaveAndShare(targets: List<String>) {
+        Toast.makeText(this, "جاري تجهيز المشاركة...", Toast.LENGTH_SHORT).show()
+        worker.execute {
+            val uris = ArrayList<Uri>()
+            targets.forEachIndexed { idx, url ->
+                val customBase = buildFormattedBaseName(url, idx)
+                val res = ImageNetworkHelper.saveImageToDownloadsWithUri(this, url, pageUrl, selectedFormat, customBase, "OfoqImages")
+                res?.second?.let { uris.add(it) }
+            }
+            runOnUiThread {
+                if (uris.isEmpty()) {
+                    Toast.makeText(this, "تعذر تجهيز الملفات للمشاركة", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val shareIntent = if (uris.size == 1) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_STREAM, uris[0])
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "image/*"
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+                startActivity(Intent.createChooser(shareIntent, "مشاركة الصور"))
+            }
+        }
+    }
+
+    private fun openLightbox(startIndex: Int) {
+        if (visibleImages.isEmpty()) return
+        var currentIndex = startIndex
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_lightbox)
+
+        val ivFull = dialog.findViewById<ImageView>(R.id.ivLightboxFull)
+        val tvInfo = dialog.findViewById<TextView>(R.id.tvLightboxInfo)
+        val btnSelect = dialog.findViewById<Button>(R.id.btnLightboxSelect)
+        val btnDownload = dialog.findViewById<Button>(R.id.btnLightboxDownload)
+
+        fun renderSlide() {
+            val url = visibleImages[currentIndex]
+            tvInfo.text = "${currentIndex + 1} / ${visibleImages.size}"
+            btnSelect.text = if (selectedUrls.contains(url)) "محددة ✓" else "تحديد"
+            ivFull.setImageDrawable(null)
+            ImageNetworkHelper.loadBitmap(url, pageUrl, 1600) { bmp ->
+                if (bmp != null) {
+                    ivFull.setImageBitmap(bmp)
+                    tvInfo.text = "${currentIndex + 1} / ${visibleImages.size} · ${bmp.width}×${bmp.height}"
+                }
+            }
+        }
+
+        dialog.findViewById<Button>(R.id.btnLightboxClose).setOnClickListener { dialog.dismiss() }
+        dialog.findViewById<Button>(R.id.btnLightboxPrev).setOnClickListener {
+            currentIndex = (currentIndex - 1 + visibleImages.size) % visibleImages.size
+            renderSlide()
+        }
+        dialog.findViewById<Button>(R.id.btnLightboxNext).setOnClickListener {
+            currentIndex = (currentIndex + 1) % visibleImages.size
+            renderSlide()
+        }
+        btnSelect.setOnClickListener {
+            val url = visibleImages[currentIndex]
+            if (selectedUrls.contains(url)) selectedUrls.remove(url) else selectedUrls.add(url)
+            adapter.notifyItemChanged(currentIndex)
+            updateSelectionUi()
+            renderSlide()
+        }
+        btnDownload.setOnClickListener {
+            showDownloadOptionsDialog(listOf(visibleImages[currentIndex]))
+        }
+
+        renderSlide()
+        dialog.show()
+    }
+
+    private fun handleCardSelectOrRange(position: Int, url: String) {
+        if (rangeMode) {
+            val anchor = rangeAnchorIndex
+            if (anchor == null) {
+                rangeAnchorIndex = position
+                selectedUrls.add(url)
+                Toast.makeText(this, "تم تحديد البداية — اضغط آخر صورة لتحديد النطاق", Toast.LENGTH_SHORT).show()
+                adapter.notifyItemChanged(position)
+            } else {
+                val start = min(anchor, position)
+                val end = max(anchor, position)
+                for (i in start..end) {
+                    visibleImages.getOrNull(i)?.let { selectedUrls.add(it) }
+                }
+                rangeAnchorIndex = null
+                adapter.notifyDataSetChanged()
+            }
+        } else {
+            if (selectedUrls.contains(url)) selectedUrls.remove(url) else selectedUrls.add(url)
+            adapter.notifyItemChanged(position)
+        }
+        updateSelectionUi()
+    }
+
+    private inner class GalleryAdapter : RecyclerView.Adapter<GalleryViewHolder>() {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GalleryViewHolder {
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_gallery_image, parent, false)
+            return GalleryViewHolder(v)
+        }
+
+        override fun getItemCount(): Int = visibleImages.size
+
+        override fun onBindViewHolder(holder: GalleryViewHolder, position: Int) {
+            val url = visibleImages[position]
+            holder.boundUrl = url
+            holder.ivThumb.setImageDrawable(null)
+            val cachedDims = dimensionsMap[url]
+            val cachedSize = sizeBytesMap[url] ?: 0
+            val fmtLabel = formatMap[url]?.takeIf { it.isNotBlank() } ?: inferExt(url).uppercase(Locale.US)
+            val sizeLabel = formatSizeBytes(cachedSize)
+            holder.tvDim.text = if (cachedDims != null) "${cachedDims.first} × ${cachedDims.second}" else "..."
+            holder.tvTypeSize.text = if (sizeLabel.isNotEmpty()) "$fmtLabel - $sizeLabel" else fmtLabel
+            holder.tvOrderNo.text = "No. ${originalIndexMap[url] ?: (position + 1)}"
+            applyCardThumbSizing(holder, url)
+
+            val isSel = selectedUrls.contains(url)
+            holder.viewSelectedBorder.visibility = if (isSel) View.VISIBLE else View.GONE
+            holder.btnCheck.alpha = if (isSel) 1.0f else 0.55f
+            holder.btnCheck.setBackgroundResource(if (isSel) R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
+
+            ImageNetworkHelper.loadBitmapWithMeta(url, pageUrl, 480) { meta ->
+                if (holder.boundUrl != url) return@loadBitmapWithMeta
+                val bmp = meta?.bitmap
+                if (bmp != null && meta != null) {
+                    loadedUrls.add(url)
+                    failedUrls.remove(url)
+                    val trueW = if (meta.fullWidth > 0) meta.fullWidth else bmp.width
+                    val trueH = if (meta.fullHeight > 0) meta.fullHeight else bmp.height
+                    val previousDims = dimensionsMap[url]
+                    val previousSize = sizeBytesMap[url]
+                    val previousFormat = formatMap[url]
+                    dimensionsMap[url] = Pair(trueW, trueH)
+                    if (meta.sizeBytes > 0) sizeBytesMap[url] = meta.sizeBytes
+                    if (meta.formatLabel.isNotBlank()) formatMap[url] = meta.formatLabel
+
+                    val metadataChanged = previousDims != Pair(trueW, trueH) ||
+                        (meta.sizeBytes > 0 && previousSize != meta.sizeBytes) ||
+                        (meta.formatLabel.isNotBlank() && previousFormat != meta.formatLabel)
+                    val metadataAffectsList = !autoSelectAndOpenOptionsStarted && (
+                        hideAdsAndIcons || removeDuplicates ||
+                            minWidthPx > 0 || minHeightPx > 0 ||
+                            sortKey in setOf("order2", "area", "bytes", "width", "height", "format")
+                    )
+                    if (metadataChanged && metadataAffectsList && !isFinishing && !isDestroyed) {
+                        rvGallery.post { if (!isFinishing && !isDestroyed) rebuildVisibleList() }
+                    }
+
+                    val realFmt = meta.formatLabel.ifBlank { inferExt(url).uppercase(Locale.US) }
+                    val realSize = formatSizeBytes(meta.sizeBytes)
+                    holder.ivThumb.setImageBitmap(bmp)
+                    holder.tvDim.text = "$trueW × $trueH"
+                    holder.tvTypeSize.text = if (realSize.isNotEmpty()) "$realFmt - $realSize" else realFmt
+                    applyCardThumbSizing(holder, url)
+                } else {
+                    failedUrls.add(url)
+                }
+                updateStatsUi()
+            }
+
+            holder.btnExpand.setOnClickListener { openLightbox(position) }
+            holder.btnCheck.setOnClickListener { handleCardSelectOrRange(position, url) }
+            holder.itemView.setOnClickListener {
+                if (rangeMode) {
+                    handleCardSelectOrRange(position, url)
+                } else {
+                    openLightbox(position)
+                }
+            }
+        }
+
+        private fun applyCardThumbSizing(holder: GalleryViewHolder, url: String) {
+            val density = resources.displayMetrics.density
+            val targetHeight = if (!isStaggeredLayout) {
+                (145f * density).toInt()
+            } else {
+                val availW = (rvGallery.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels)
+                val colW = (availW / spanColumns.coerceAtLeast(1)) - (12f * density).toInt()
+                val dims = dimensionsMap[url]
+                val ratio = if (dims != null && dims.first > 0) {
+                    (dims.second.toFloat() / dims.first.toFloat()).coerceIn(0.55f, 2.2f)
+                } else {
+                    1.0f
+                }
+                (colW * ratio).toInt().coerceAtLeast((84f * density).toInt())
+            }
+            val lp = holder.frameThumbContainer.layoutParams
+            if (lp.height != targetHeight) {
+                lp.height = targetHeight
+                holder.frameThumbContainer.layoutParams = lp
+            }
+            holder.ivThumb.scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+    }
+
+    private class GalleryViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val frameThumbContainer: View = view.findViewById(R.id.frameThumbContainer)
+        val ivThumb: ImageView = view.findViewById(R.id.ivThumb)
+        val viewSelectedBorder: View = view.findViewById(R.id.viewSelectedBorder)
+        val tvDim: TextView = view.findViewById(R.id.tvDimensions)
+        val tvTypeSize: TextView = view.findViewById(R.id.tvTypeSize)
+        val tvOrderNo: TextView = view.findViewById(R.id.tvOrderNo)
+        val btnExpand: ImageButton = view.findViewById(R.id.btnExpandOverlay)
+        val btnCheck: ImageButton = view.findViewById(R.id.btnCheckOverlay)
+        var boundUrl: String = ""
+    }
+}
