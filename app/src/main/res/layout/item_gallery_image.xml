@@ -3,14 +3,15 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="4dp"
-    android:background="@drawable/bg_dark_card"
-    android:orientation="vertical"
-    android:padding="3dp">
+    android:background="@drawable/bg_gallery_card"
+    android:layoutDirection="rtl"
+    android:orientation="vertical">
 
     <FrameLayout
         android:id="@+id/frameThumbContainer"
         android:layout_width="match_parent"
-        android:layout_height="145dp">
+        android:layout_height="120dp"
+        android:background="#101116">
 
         <ImageView
             android:id="@+id/ivThumb"
@@ -26,42 +27,51 @@
             android:background="@drawable/bg_selected_ring"
             android:visibility="gone" />
 
+        <!-- Top-Right (RTL Start): Circular Sky Check Badge matching web screenshot -->
+        <ImageButton
+            android:id="@+id/btnCheckOverlay"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="top|start"
+            android:layout_margin="6dp"
+            android:background="@drawable/bg_circle_overlay"
+            android:contentDescription="تحديد الصورة"
+            android:padding="6dp"
+            android:src="@drawable/ic_check" />
+
+        <!-- Top-Left (RTL End): Circular Dark Expand Button matching web screenshot -->
         <ImageButton
             android:id="@+id/btnExpandOverlay"
             android:layout_width="30dp"
             android:layout_height="30dp"
-            android:layout_gravity="top|start"
-            android:layout_margin="6dp"
-            android:background="@drawable/bg_dark_chip"
-            android:contentDescription="عرض مكبّر"
-            android:padding="6dp"
-            android:src="@drawable/ic_expand" />
-
-        <ImageButton
-            android:id="@+id/btnCheckOverlay"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
             android:layout_gravity="top|end"
             android:layout_margin="6dp"
-            android:background="@drawable/bg_dark_chip"
-            android:contentDescription="تحديد الصورة"
-            android:padding="6dp"
-            android:src="@drawable/ic_check" />
+            android:background="@drawable/bg_circle_overlay"
+            android:contentDescription="عرض مكبّر"
+            android:padding="7dp"
+            android:src="@drawable/ic_expand" />
     </FrameLayout>
 
+    <!-- Centered Monospace Technical Metadata matching web screenshot -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:layoutDirection="ltr"
         android:orientation="vertical"
-        android:paddingHorizontal="6dp"
-        android:paddingVertical="5dp">
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="7dp">
 
         <TextView
             android:id="@+id/tvDimensions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:maxLines="1"
             android:text="..."
-            android:textColor="#D4D4D8"
+            android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -69,17 +79,27 @@
             android:id="@+id/tvTypeSize"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:maxLines="1"
             android:text="IMAGE"
-            android:textColor="#9CA3AF"
+            android:textColor="#D4D4D8"
             android:textSize="10sp" />
 
         <TextView
             android:id="@+id/tvOrderNo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:maxLines="1"
             android:text="No. 1"
-            android:textColor="#71717A"
-            android:textSize="10sp" />
+            android:textColor="#A1A1AA"
+            android:textSize="10sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
 </LinearLayout>

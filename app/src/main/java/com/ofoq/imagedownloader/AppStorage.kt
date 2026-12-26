@@ -494,7 +494,7 @@ object AppSettingsStore {
             sortKey = if (savedSortKey in validSortKeys) savedSortKey else "order2",
             sortDirection = savedSortDir,
             allowedExtensions = parsedExts,
-            spanColumns = prefs.getInt(KEY_GAL_SPAN_COLS, 2).coerceIn(2, 5),
+            spanColumns = prefs.getInt(KEY_GAL_SPAN_COLS, 3).coerceIn(2, 5),
             isStaggeredLayout = prefs.getBoolean(KEY_GAL_STAGGERED, false),
             priorityMode = savedPriority,
             filenameRule = if (savedRule in validRules) savedRule else "default",

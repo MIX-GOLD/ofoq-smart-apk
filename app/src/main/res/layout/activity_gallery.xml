@@ -2,15 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0F1015"
+    android:background="#0B0D13"
     android:layoutDirection="rtl"
     android:orientation="vertical">
 
-    <!-- Header matching screenshot top bar -->
+    <!-- Header matching web top bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="54dp"
-        android:background="#14151C"
+        android:background="#12141C"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="8dp">
@@ -27,13 +27,14 @@
             android:id="@+id/tvGalleryTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="تصفية: 0 / 0"
+            android:textAlignment="viewStart"
             android:textColor="#F4F4F5"
-            android:textSize="16sp"
+            android:textSize="17sp"
             android:textStyle="bold" />
 
         <ImageButton
@@ -66,15 +67,20 @@
             android:src="@drawable/ic_more_vert" />
     </LinearLayout>
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#222633" />
+
     <!-- Sub Status Strip -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#121319"
+        android:background="#0F1118"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp">
+        android:paddingVertical="7dp">
 
         <TextView
             android:id="@+id/tvGalleryStats"
@@ -82,8 +88,9 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="تم تحميل 0 من 0 صورة"
-            android:textColor="#9CA3AF"
-            android:textSize="11sp" />
+            android:textAlignment="viewStart"
+            android:textColor="#A1A1AA"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/tvRetryFailed"
@@ -98,7 +105,12 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Duplicate Removal Quick Toggle Bar (أفضل جودة / أقل جودة) -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#1E2230" />
+
+    <!-- Duplicate Removal Quick Toggle Bar matching web screenshot -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -106,17 +118,21 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp">
+        android:paddingVertical="8dp">
 
         <Switch
             android:id="@+id/swGalleryDedupe"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content"
+            android:minWidth="46dp"
+            android:showText="false"
+            android:thumb="@drawable/bg_switch_thumb"
+            android:track="@drawable/bg_switch_track" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="8dp"
             android:text="إزالة المتكررة"
             android:textColor="#F4F4F5"
             android:textSize="12sp"
@@ -126,39 +142,57 @@
             android:id="@+id/tvGalleryDedupeCount"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:text=""
-            android:textColor="#9CA3AF"
-            android:textSize="11sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnGalleryDedupeBest"
-            android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_dark_chip"
-            android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="أفضل جودة"
-            android:textAllCaps="false"
-            android:textColor="#F4F4F5"
-            android:textSize="11sp"
+            android:textColor="#38BDF8"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnGalleryDedupeLowest"
+        <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:background="@drawable/bg_dark_chip"
-            android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="أقل جودة"
-            android:textAllCaps="false"
-            android:textColor="#F4F4F5"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:layout_height="34dp"
+            android:background="@drawable/bg_dedupe_group"
+            android:orientation="horizontal"
+            android:padding="1dp">
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnGalleryDedupeBest"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_dedupe_seg_best_active"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="أفضل جودة"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="match_parent"
+                android:background="#3F3F46" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnGalleryDedupeLowest"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="أقل جودة"
+                android:textAllCaps="false"
+                android:textColor="#D4D4D8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#262A36" />
 
     <!-- Grid + Floating Bottom-Center Deep Scan Circular Ring -->
     <FrameLayout
@@ -217,92 +251,120 @@
                     android:textStyle="bold" />
             </LinearLayout>
         </FrameLayout>
+    </FrameLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#1F2433" />
+
+    <!-- Compact Non-Overlapping Android Utility Strip (keeps AI Auto, Tags, ZIP accessible without covering photos) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#11131B"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp">
+
+        <TextView
+            android:id="@+id/btnGalleryAiAuto"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_ai_auto_pill"
+            android:clickable="true"
+            android:contentDescription="تشغيل AI Auto"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="AI AUTO"
+            android:textColor="#E0F2FE"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnAiTags"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
-            android:layout_gravity="bottom|end"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="18dp"
-            android:background="@drawable/bg_ai_tags_button"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_ai_tags_pill"
             android:clickable="true"
             android:contentDescription="عرض الوسوم التي استخرجها الذكاء الاصطناعي"
-            android:elevation="10dp"
             android:focusable="true"
             android:gravity="center"
+            android:paddingHorizontal="12dp"
             android:text="TAGS"
-            android:textColor="#FFFFFF"
+            android:textColor="#CCFBF1"
             android:textSize="11sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/btnGalleryAiAuto"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
-            android:layout_gravity="bottom|start"
-            android:layout_marginStart="16dp"
-            android:layout_marginBottom="18dp"
-            android:background="@drawable/bg_ai_auto_fab"
-            android:clickable="true"
-            android:contentDescription="تشغيل AI Auto"
-            android:elevation="12dp"
-            android:focusable="true"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="AI&#10;AUTO"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-    </FrameLayout>
-
-    <!-- Bottom Action Bar -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#14151C"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="10dp">
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnSelectAll"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/bg_dark_chip"
-            android:minWidth="0dp"
-            android:paddingHorizontal="12dp"
-            android:text="تحديد الكل"
-            android:textAllCaps="false"
-            android:textColor="#F4F4F5"
-            android:textSize="12sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnDownloadSelected"
+        <View
             android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_gradient_download"
-            android:text="خيارات التحميل (0)"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnDownloadZip"
             android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:background="@drawable/bg_dark_chip"
+            android:layout_height="30dp"
+            android:background="@drawable/bg_gallery_footer_btn"
+            android:minWidth="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="ZIP"
+            android:textAllCaps="false"
+            android:textColor="#E4E4E7"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#27272A" />
+
+    <!-- Bottom Action Bar matching web screenshot exactly: إلغاء الكل (Right) + خيارات التحميل (Left) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#15161D"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp">
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnSelectAll"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_gallery_footer_btn"
+            android:drawablePadding="6dp"
+            android:drawableStart="@drawable/ic_select_all_checks"
             android:minWidth="0dp"
             android:paddingHorizontal="14dp"
-            android:text="ZIP"
+            android:text="تحديد الكل"
             android:textAllCaps="false"
             android:textColor="#F4F4F5"
             android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnDownloadSelected"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_gradient_download"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/ic_download"
+            android:gravity="center"
+            android:paddingHorizontal="14dp"
+            android:text="خيارات التحميل (0)"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
 

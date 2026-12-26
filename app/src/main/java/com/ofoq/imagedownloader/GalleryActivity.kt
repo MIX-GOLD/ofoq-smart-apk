@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +21,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -79,7 +81,7 @@ class GalleryActivity : AppCompatActivity() {
 
     private var rangeMode = false
     private var rangeAnchorIndex: Int? = null
-    private var spanColumns = 2
+    private var spanColumns = 3
     private var isStaggeredLayout = false
 
     private var priorityMode = "speed"
@@ -365,9 +367,12 @@ class GalleryActivity : AppCompatActivity() {
         AppSessionData.galleryAiAutoActive = galleryActive
         AppSessionData.browserAiAutoActive = browserCleanerActive
         val active = galleryActive || browserCleanerActive || AppSessionData.aiAutoTaskRunning
-        btnGalleryAiAuto.text = "AI\nAUTO"
+        btnGalleryAiAuto.text = if (active) "AI AUTO ●" else "AI AUTO"
         btnGalleryAiAuto.setBackgroundResource(
-            if (active) R.drawable.bg_ai_auto_fab_active else R.drawable.bg_ai_auto_fab
+            if (active) R.drawable.bg_ai_auto_pill_active else R.drawable.bg_ai_auto_pill
+        )
+        btnGalleryAiAuto.setTextColor(
+            Color.parseColor(if (active) "#D1FAE5" else "#E0F2FE")
         )
         btnGalleryAiAuto.contentDescription = if (active) {
             "AI Auto مفعّل — اضغط لإيقافه"
@@ -445,37 +450,23 @@ class GalleryActivity : AppCompatActivity() {
             galleryAiFabAnimators.forEach { it.cancel() }
             galleryAiFabAnimators.clear()
 
-            val bob = ObjectAnimator.ofFloat(
-                btnGalleryAiAuto,
-                View.TRANSLATION_Y,
-                0f,
-                -dp(5).toFloat(),
-                0f,
-                dp(2).toFloat(),
-                0f
-            ).apply {
-                duration = 2800L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.RESTART
-                interpolator = AccelerateDecelerateInterpolator()
-            }
             val scaleX = ObjectAnimator.ofFloat(
-                btnGalleryAiAuto, View.SCALE_X, 1.0f, 1.045f, 1.0f
+                btnGalleryAiAuto, View.SCALE_X, 1.0f, 1.03f, 1.0f
             ).apply {
-                duration = 2100L
+                duration = 2400L
                 repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.REVERSE
                 interpolator = AccelerateDecelerateInterpolator()
             }
             val scaleY = ObjectAnimator.ofFloat(
-                btnGalleryAiAuto, View.SCALE_Y, 1.0f, 1.045f, 1.0f
+                btnGalleryAiAuto, View.SCALE_Y, 1.0f, 1.03f, 1.0f
             ).apply {
-                duration = 2100L
+                duration = 2400L
                 repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.REVERSE
                 interpolator = AccelerateDecelerateInterpolator()
             }
-            galleryAiFabAnimators.addAll(listOf(bob, scaleX, scaleY))
+            galleryAiFabAnimators.addAll(listOf(scaleX, scaleY))
             galleryAiFabAnimators.forEach { it.start() }
         }
     }
@@ -746,7 +737,7 @@ class GalleryActivity : AppCompatActivity() {
             }
 
             humanAutoSelectionIndex++
-            tvTitle.text = "AI Auto: تحديد الصور $humanAutoSelectionIndex / $total"
+            tvTitle.text = "تحديد الصور: ⁦$humanAutoSelectionIndex / $total⁩"
             val humanPauseMs = 2200L + ((humanAutoSelectionIndex * 173L) % 701L)
             scheduleNextHumanAutoSelection(humanPauseMs)
         }
@@ -808,9 +799,9 @@ class GalleryActivity : AppCompatActivity() {
     private fun updateHeaderTitle() {
         if (rangeMode) {
             val cnt = selectedUrls.count { visibleImages.contains(it) }
-            tvTitle.text = "تحديد النطاق: $cnt"
+            tvTitle.text = "تحديد النطاق: ⁦$cnt⁩"
         } else {
-            tvTitle.text = "تصفية: ${visibleImages.size} / ${allImages.size}"
+            tvTitle.text = "تصفية: ⁦${visibleImages.size} / ${allImages.size}⁩"
         }
     }
 
@@ -1013,10 +1004,17 @@ class GalleryActivity : AppCompatActivity() {
             swGalleryDedupe.isChecked = removeDuplicates
         }
         tvGalleryDedupeCount.text = if (detectedDuplicateCount > 0) "($detectedDuplicateCount)" else ""
+        tvGalleryDedupeCount.setTextColor(Color.parseColor(if (removeDuplicates) "#38BDF8" else "#A1A1AA"))
         val bestActive = removeDuplicates && duplicateQualityMode != "lowest"
         val lowestActive = removeDuplicates && duplicateQualityMode == "lowest"
-        btnGalleryDedupeBest.setBackgroundResource(if (bestActive) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
-        btnGalleryDedupeLowest.setBackgroundResource(if (lowestActive) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+        btnGalleryDedupeBest.setBackgroundResource(
+            if (bestActive) R.drawable.bg_dedupe_seg_best_active else android.R.color.transparent
+        )
+        btnGalleryDedupeLowest.setBackgroundResource(
+            if (lowestActive) R.drawable.bg_dedupe_seg_lowest_active else android.R.color.transparent
+        )
+        btnGalleryDedupeBest.setTextColor(Color.parseColor(if (bestActive) "#FFFFFF" else "#D4D4D8"))
+        btnGalleryDedupeLowest.setTextColor(Color.parseColor(if (lowestActive) "#FFFFFF" else "#D4D4D8"))
         btnGalleryDedupeBest.alpha = if (removeDuplicates) 1.0f else 0.65f
         btnGalleryDedupeLowest.alpha = if (removeDuplicates) 1.0f else 0.65f
     }
@@ -1076,7 +1074,7 @@ class GalleryActivity : AppCompatActivity() {
         val count = selectedUrls.count { visibleImages.contains(it) }
         btnDownloadSelected.text = "خيارات التحميل ($count)"
         btnSelectAll.text = if (visibleImages.isNotEmpty() && visibleImages.all { selectedUrls.contains(it) }) {
-            "إلغاء التحديد"
+            "إلغاء الكل"
         } else {
             "تحديد الكل"
         }
@@ -2876,8 +2874,23 @@ class GalleryActivity : AppCompatActivity() {
 
             val isSel = selectedUrls.contains(url)
             holder.viewSelectedBorder.visibility = if (isSel) View.VISIBLE else View.GONE
-            holder.btnCheck.alpha = if (isSel) 1.0f else 0.55f
-            holder.btnCheck.setBackgroundResource(if (isSel) R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
+            holder.itemView.setBackgroundResource(
+                if (isSel) R.drawable.bg_gallery_card_selected else R.drawable.bg_gallery_card
+            )
+            holder.btnCheck.alpha = if (isSel) 1.0f else 0.50f
+            holder.btnCheck.setBackgroundResource(
+                if (isSel) R.drawable.bg_circle_check_selected else R.drawable.bg_circle_overlay
+            )
+            holder.btnCheck.setImageResource(
+                if (isSel) R.drawable.ic_check_dark else R.drawable.ic_check
+            )
+            val cornerPx = 12f * resources.displayMetrics.density
+            holder.itemView.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cornerPx)
+                }
+            }
+            holder.itemView.clipToOutline = true
 
             ImageNetworkHelper.loadBitmapWithMeta(url, pageUrl, 480) { meta ->
                 if (holder.boundUrl != url) return@loadBitmapWithMeta
@@ -2931,11 +2944,11 @@ class GalleryActivity : AppCompatActivity() {
 
         private fun applyCardThumbSizing(holder: GalleryViewHolder, url: String) {
             val density = resources.displayMetrics.density
+            val availW = (rvGallery.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels)
+            val colW = ((availW - (12f * density).toInt()) / spanColumns.coerceAtLeast(1)) - (8f * density).toInt()
             val targetHeight = if (!isStaggeredLayout) {
-                (145f * density).toInt()
+                colW.coerceAtLeast((88f * density).toInt())
             } else {
-                val availW = (rvGallery.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels)
-                val colW = (availW / spanColumns.coerceAtLeast(1)) - (12f * density).toInt()
                 val dims = dimensionsMap[url]
                 val ratio = if (dims != null && dims.first > 0) {
                     (dims.second.toFloat() / dims.first.toFloat()).coerceIn(0.55f, 2.2f)
