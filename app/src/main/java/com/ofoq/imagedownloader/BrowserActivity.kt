@@ -14,6 +14,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -101,6 +105,9 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var pbImgbbBatch: ProgressBar
     private lateinit var btnImgbbBatchCancel: Button
     private lateinit var btnAiAutoToggle: TextView
+    private lateinit var tvBrowserOfflineBanner: TextView
+    private var browserConnectivityManager: ConnectivityManager? = null
+    private var browserNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private val browserAiFabAnimators = mutableListOf<ObjectAnimator>()
     private lateinit var tabAdapter: BottomTabAdapter
     private lateinit var tabsState: BrowserTabsWorkspaceState
@@ -1744,6 +1751,8 @@ class BrowserActivity : AppCompatActivity() {
         tvImgbbBatchStatus = findViewById(R.id.tvImgbbBatchStatus)
         pbImgbbBatch = findViewById(R.id.pbImgbbBatch)
         btnImgbbBatchCancel = findViewById(R.id.btnImgbbBatchCancel)
+        tvBrowserOfflineBanner = findViewById(R.id.tvBrowserOfflineBanner)
+        setupBrowserConnectivityMonitor()
 
         btnImgbbBatchCancel.setOnClickListener {
             if (isFreeimageUploadTracking || AppSessionData.pendingFreeimageAutoUpload) {
@@ -2391,10 +2400,42 @@ class BrowserActivity : AppCompatActivity() {
         browserAiFabAnimators.forEach { it.cancel() }
         browserAiFabAnimators.clear()
         AppSessionData.browserAiAutoActive = false
+        browserNetworkCallback?.let { cb ->
+            try {
+                browserConnectivityManager?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+        }
+        browserNetworkCallback = null
         if (isFinishing) {
             contextWorker.shutdownNow()
         }
         super.onDestroy()
+    }
+
+    private fun setupBrowserConnectivityMonitor() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        browserConnectivityManager = cm
+        val updateUi = {
+            val active = cm.activeNetwork
+            val caps = active?.let { cm.getNetworkCapabilities(it) }
+            val online = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && ::tvBrowserOfflineBanner.isInitialized) {
+                    tvBrowserOfflineBanner.visibility = if (online) View.GONE else View.VISIBLE
+                }
+            }
+        }
+        updateUi()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = updateUi()
+            override fun onLost(network: Network) = updateUi()
+        }
+        browserNetworkCallback = cb
+        try {
+            cm.registerNetworkCallback(NetworkRequest.Builder().build(), cb)
+        } catch (_: Exception) {
+        }
     }
 
     private fun toggleAiAutoClean() {
@@ -4316,10 +4357,14 @@ class BrowserActivity : AppCompatActivity() {
         if (::btnAiAutoToggle.isInitialized) {
             val active = browserActive || AppSessionData.galleryAiAutoActive
             btnAiAutoToggle.visibility = View.VISIBLE
-            btnAiAutoToggle.text = "AI\nAUTO"
+            btnAiAutoToggle.text = if (active) "AI AUTO ●" else "AI AUTO"
             btnAiAutoToggle.setBackgroundResource(
-                if (active) R.drawable.bg_ai_auto_fab_active else R.drawable.bg_ai_auto_fab
+                if (active) R.drawable.bg_ai_auto_pill_active else R.drawable.bg_ai_auto_pill
             )
+            btnAiAutoToggle.setTextColor(
+                Color.parseColor(if (active) "#D1FAE5" else "#E0F2FE")
+            )
+            btnAiAutoToggle.alpha = if (active) 1.0f else 0.90f
             btnAiAutoToggle.contentDescription = if (active) {
                 "إعدادات AI Auto — مفعّل"
             } else {

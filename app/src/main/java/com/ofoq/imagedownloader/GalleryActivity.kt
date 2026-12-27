@@ -12,6 +12,10 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -113,6 +117,16 @@ class GalleryActivity : AppCompatActivity() {
     private lateinit var tvGalleryDeepLabel: TextView
     private lateinit var btnAiTags: TextView
     private lateinit var btnGalleryAiAuto: TextView
+    private lateinit var tvGalleryOfflineBanner: TextView
+    private lateinit var llGalleryImgbbBanner: View
+    private lateinit var tvGalleryImgbbStatus: TextView
+    private lateinit var tvGalleryImgbbPct: TextView
+    private lateinit var pbGalleryImgbb: ProgressBar
+    private lateinit var llGalleryAiTaskStrip: View
+    private lateinit var tvGalleryAiTaskText: TextView
+    private lateinit var viewGalleryAiCursor: ImageView
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val galleryAiFabAnimators = mutableListOf<ObjectAnimator>()
     private var aiAutoSaveInProgress = false
@@ -184,6 +198,15 @@ class GalleryActivity : AppCompatActivity() {
         btnGalleryAiAuto = findViewById(R.id.btnGalleryAiAuto)
         btnGalleryAiAuto.setOnClickListener { toggleGalleryAiAutoFlow() }
         btnGalleryAiAuto.contentDescription = "تشغيل AI Auto"
+        tvGalleryOfflineBanner = findViewById(R.id.tvGalleryOfflineBanner)
+        llGalleryImgbbBanner = findViewById(R.id.llGalleryImgbbBanner)
+        tvGalleryImgbbStatus = findViewById(R.id.tvGalleryImgbbStatus)
+        tvGalleryImgbbPct = findViewById(R.id.tvGalleryImgbbPct)
+        pbGalleryImgbb = findViewById(R.id.pbGalleryImgbb)
+        llGalleryAiTaskStrip = findViewById(R.id.llGalleryAiTaskStrip)
+        tvGalleryAiTaskText = findViewById(R.id.tvGalleryAiTaskText)
+        viewGalleryAiCursor = findViewById(R.id.viewGalleryAiCursor)
+        setupGalleryConnectivityMonitor()
         refreshGalleryAiAutoButton()
         startGalleryAiFabAnimation()
 
@@ -290,7 +313,121 @@ class GalleryActivity : AppCompatActivity() {
         KeyboardTapAccessibilityService.cancelTyping()
         activeAutoNameEditor = null
         pendingAutoKeyboardText = ""
+        networkCallback?.let { cb ->
+            try {
+                connectivityManager?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+        }
+        networkCallback = null
         super.onDestroy()
+    }
+
+    private fun setupGalleryConnectivityMonitor() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        connectivityManager = cm
+        val updateUi = {
+            val active = cm.activeNetwork
+            val caps = active?.let { cm.getNetworkCapabilities(it) }
+            val online = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && ::tvGalleryOfflineBanner.isInitialized) {
+                    tvGalleryOfflineBanner.visibility = if (online) View.GONE else View.VISIBLE
+                }
+            }
+        }
+        updateUi()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = updateUi()
+            override fun onLost(network: Network) = updateUi()
+        }
+        networkCallback = cb
+        try {
+            cm.registerNetworkCallback(NetworkRequest.Builder().build(), cb)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun showAiTaskStrip(message: String) {
+        if (!::llGalleryAiTaskStrip.isInitialized) return
+        tvGalleryAiTaskText.text = message
+        llGalleryAiTaskStrip.visibility = View.VISIBLE
+    }
+
+    private fun hideAiTaskStrip() {
+        if (::llGalleryAiTaskStrip.isInitialized) llGalleryAiTaskStrip.visibility = View.GONE
+        if (::viewGalleryAiCursor.isInitialized) viewGalleryAiCursor.visibility = View.GONE
+    }
+
+    private fun animateGalleryCursorTo(targetView: View) {
+        if (!::viewGalleryAiCursor.isInitialized || isFinishing || isDestroyed) return
+        val parent = viewGalleryAiCursor.parent as? View ?: return
+        val parentLoc = IntArray(2)
+        val targetLoc = IntArray(2)
+        parent.getLocationOnScreen(parentLoc)
+        targetView.getLocationOnScreen(targetLoc)
+        val tx = (targetLoc[0] - parentLoc[0] + targetView.width / 2f).coerceIn(0f, (parent.width - viewGalleryAiCursor.width).coerceAtLeast(0).toFloat())
+        val ty = (targetLoc[1] - parentLoc[1] + targetView.height / 2f).coerceIn(0f, (parent.height - viewGalleryAiCursor.height).coerceAtLeast(0).toFloat())
+        if (viewGalleryAiCursor.visibility != View.VISIBLE) {
+            viewGalleryAiCursor.x = tx
+            viewGalleryAiCursor.y = ty
+            viewGalleryAiCursor.visibility = View.VISIBLE
+        } else {
+            viewGalleryAiCursor.animate().x(tx).y(ty).setDuration(360L).start()
+        }
+    }
+
+    private fun showImgbbPrepBanner(done: Int, total: Int, statusText: String) {
+        if (!::llGalleryImgbbBanner.isInitialized) return
+        val pct = if (total > 0) ((done * 100) / total).coerceIn(0, 100) else 0
+        llGalleryImgbbBanner.visibility = View.VISIBLE
+        tvGalleryImgbbStatus.text = statusText
+        tvGalleryImgbbPct.text = "$pct%"
+        pbGalleryImgbb.progress = pct
+    }
+
+    private fun hideImgbbPrepBanner() {
+        if (::llGalleryImgbbBanner.isInitialized) llGalleryImgbbBanner.visibility = View.GONE
+    }
+
+    private fun showCardContextMenu(position: Int, url: String) {
+        val isSel = selectedUrls.contains(url)
+        val actions = arrayOf(
+            "معاينة الصورة مكبّرة",
+            if (isSel) "إلغاء تحديد الصورة" else "تحديد الصورة",
+            "نسخ رابط الصورة",
+            "فتح الرابط في المتصفح",
+            "مشاركة رابط الصورة"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("خيارات الصورة No. ${originalIndexMap[url] ?: (position + 1)}")
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> openLightbox(position)
+                    1 -> handleCardSelectOrRange(position, url)
+                    2 -> {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("Image URL", url))
+                        Toast.makeText(this, "تم نسخ رابط الصورة", Toast.LENGTH_SHORT).show()
+                    }
+                    3 -> {
+                        val intent = Intent(this, BrowserActivity::class.java).apply {
+                            putExtra(BrowserActivity.EXTRA_INITIAL_URL, url)
+                            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        }
+                        startActivity(intent)
+                    }
+                    4 -> {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, url)
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "مشاركة رابط الصورة"))
+                    }
+                }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     private fun loadSavedGalleryPrefs() {
@@ -425,6 +562,7 @@ class GalleryActivity : AppCompatActivity() {
         pendingAutoKeyboardText = ""
         autoKeyboardTypingStarted = false
         KeyboardTapAccessibilityService.cancelTyping()
+        hideAiTaskStrip()
         refreshGalleryAiAutoButton()
     }
 
@@ -437,6 +575,7 @@ class GalleryActivity : AppCompatActivity() {
         humanAutoSelectionRunning = false
         aiAutoFilenameEditorOpened = false
         aiAutoFilenameEditorPending = false
+        hideAiTaskStrip()
         refreshGalleryAiAutoButton()
     }
 
@@ -730,6 +869,7 @@ class GalleryActivity : AppCompatActivity() {
             if (currentPosition >= 0 && !selectedUrls.contains(imageUrl)) {
                 val holder = rvGallery.findViewHolderForAdapterPosition(currentPosition) as? GalleryViewHolder
                 if (holder != null && holder.boundUrl == imageUrl) {
+                    animateGalleryCursorTo(holder.btnCheck)
                     holder.btnCheck.performClick()
                 } else {
                     handleCardSelectOrRange(currentPosition, imageUrl)
@@ -737,7 +877,8 @@ class GalleryActivity : AppCompatActivity() {
             }
 
             humanAutoSelectionIndex++
-            tvTitle.text = "تحديد الصور: ⁦$humanAutoSelectionIndex / $total⁩"
+            tvTitle.text = "تحديد الصور: \u202A$humanAutoSelectionIndex / $total\u202C"
+            showAiTaskStrip("AI Auto يحدد الصور... (\u202A$humanAutoSelectionIndex / $total\u202C)")
             val humanPauseMs = 2200L + ((humanAutoSelectionIndex * 173L) % 701L)
             scheduleNextHumanAutoSelection(humanPauseMs)
         }
@@ -748,6 +889,7 @@ class GalleryActivity : AppCompatActivity() {
     private fun finishHumanAutoSelection() {
         humanAutoSelectionRunning = false
         humanAutoSelectionTask = null
+        hideAiTaskStrip()
         btnSelectAll.isEnabled = true
         btnDownloadSelected.isEnabled = true
         updateSelectionUi()
@@ -799,9 +941,9 @@ class GalleryActivity : AppCompatActivity() {
     private fun updateHeaderTitle() {
         if (rangeMode) {
             val cnt = selectedUrls.count { visibleImages.contains(it) }
-            tvTitle.text = "تحديد النطاق: ⁦$cnt⁩"
+            tvTitle.text = "تحديد النطاق: \u202A$cnt\u202C"
         } else {
-            tvTitle.text = "تصفية: ⁦${visibleImages.size} / ${allImages.size}⁩"
+            tvTitle.text = "تصفية: \u202A${visibleImages.size} / ${allImages.size}\u202C"
         }
     }
 
@@ -2548,6 +2690,7 @@ class GalleryActivity : AppCompatActivity() {
                     "OfoqImages"
                 }
                 Toast.makeText(this, "جاري تجهيز ${freshTargets.size} صورة جديدة وفتح ImgBB...", Toast.LENGTH_SHORT).show()
+                showImgbbPrepBanner(0, freshTargets.size, "جاري تجهيز الصور للرفع إلى ImgBB (0/${freshTargets.size})...")
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("Ofoq ImgBB URLs", freshTargets.joinToString("\n")))
                 worker.execute {
@@ -2566,8 +2709,17 @@ class GalleryActivity : AppCompatActivity() {
                             savedUris.add(saved.second!!)
                             savedSourceUrls.add(url)
                         }
+                        val doneNow = idx + 1
+                        runOnUiThread {
+                            showImgbbPrepBanner(
+                                doneNow,
+                                freshTargets.size,
+                                "جاري تجهيز الصور للرفع إلى ImgBB ($doneNow/${freshTargets.size})..."
+                            )
+                        }
                     }
                     runOnUiThread {
+                        hideImgbbPrepBanner()
                         if (savedUris.isEmpty()) {
                             Toast.makeText(
                                 this@GalleryActivity,
@@ -2939,6 +3091,10 @@ class GalleryActivity : AppCompatActivity() {
                 } else {
                     openLightbox(position)
                 }
+            }
+            holder.itemView.setOnLongClickListener {
+                showCardContextMenu(position, url)
+                true
             }
         }
 

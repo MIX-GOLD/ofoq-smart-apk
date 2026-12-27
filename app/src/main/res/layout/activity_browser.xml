@@ -257,23 +257,41 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <!-- AI Auto stays available on every browser page, but not on HomeActivity. -->
+        <TextView
+            android:id="@+id/tvBrowserOfflineBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:background="@drawable/bg_offline_banner"
+            android:elevation="10dp"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="7dp"
+            android:text="لا يوجد اتصال بالإنترنت — قد لا تعمل بعض الصفحات"
+            android:textColor="#FECACA"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <!-- Compact non-intrusive AI Auto pill matching Gallery design -->
         <TextView
             android:id="@+id/btnAiAutoToggle"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
             android:layout_gravity="bottom|right"
-            android:layout_marginRight="16dp"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/bg_ai_auto_fab"
+            android:layout_marginRight="12dp"
+            android:layout_marginBottom="12dp"
+            android:alpha="0.90"
+            android:background="@drawable/bg_ai_auto_pill"
             android:clickable="true"
             android:contentDescription="إعدادات AI Auto"
             android:elevation="12dp"
             android:focusable="true"
             android:gravity="center"
             android:includeFontPadding="false"
-            android:text="AI&#10;AUTO"
-            android:textColor="#FFFFFF"
+            android:paddingHorizontal="12dp"
+            android:text="AI AUTO"
+            android:textColor="#E0F2FE"
             android:textSize="11sp"
             android:textStyle="bold" />
 
