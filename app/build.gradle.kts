@@ -3,9 +3,20 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val githubRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 10
-val generatedVersionCode = maxOf(3000, 2990 + githubRunNumber)
+val githubRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val generatedVersionCode = 3000 + githubRunNumber
 val stableKeystorePath = System.getenv("OFOQ_KEYSTORE_PATH")
+    ?.takeIf { it.isNotBlank() }
+    ?: throw GradleException("OFOQ_KEYSTORE_PATH is required. Build with the permanent OfoqSmart signing keystore.")
+val stableKeystorePassword = System.getenv("OFOQ_KEYSTORE_PASSWORD")
+    ?.takeIf { it.isNotBlank() }
+    ?: throw GradleException("OFOQ_KEYSTORE_PASSWORD is required.")
+val stableKeyAlias = System.getenv("OFOQ_KEY_ALIAS")
+    ?.takeIf { it.isNotBlank() }
+    ?: throw GradleException("OFOQ_KEY_ALIAS is required.")
+val stableKeyPassword = System.getenv("OFOQ_KEY_PASSWORD")
+    ?.takeIf { it.isNotBlank() }
+    ?: throw GradleException("OFOQ_KEY_PASSWORD is required.")
 
 android {
     namespace = "com.ofoq.imagedownloader"
@@ -16,7 +27,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = generatedVersionCode
-        versionName = "3.0.0"
+        versionName = "3.0.1"
     }
 
     buildFeatures {
@@ -25,30 +36,20 @@ android {
 
     signingConfigs {
         create("stableDebug") {
-            if (!stableKeystorePath.isNullOrBlank()) {
-                val ksFile = file(stableKeystorePath)
-                if (!ksFile.isFile || ksFile.length() == 0L) {
-                    throw GradleException("OFOQ_KEYSTORE_PATH does not point to a valid non-empty keystore file: $stableKeystorePath")
-                }
-                val ksPass = System.getenv("OFOQ_KEYSTORE_PASSWORD")
-                val kAlias = System.getenv("OFOQ_KEY_ALIAS")
-                val kPass = System.getenv("OFOQ_KEY_PASSWORD")
-                if (ksPass.isNullOrBlank() || kAlias.isNullOrBlank() || kPass.isNullOrBlank()) {
-                    throw GradleException("OFOQ_KEYSTORE_PATH is set, but OFOQ_KEYSTORE_PASSWORD, OFOQ_KEY_ALIAS, or OFOQ_KEY_PASSWORD is missing.")
-                }
-                storeFile = ksFile
-                storePassword = ksPass
-                keyAlias = kAlias
-                keyPassword = kPass
+            val ksFile = file(stableKeystorePath)
+            if (!ksFile.isFile || ksFile.length() == 0L) {
+                throw GradleException("OFOQ_KEYSTORE_PATH does not point to a valid non-empty keystore file.")
             }
+            storeFile = ksFile
+            storePassword = stableKeystorePassword
+            keyAlias = stableKeyAlias
+            keyPassword = stableKeyPassword
         }
     }
 
     buildTypes {
         debug {
-            if (!stableKeystorePath.isNullOrBlank()) {
-                signingConfig = signingConfigs.getByName("stableDebug")
-            }
+            signingConfig = signingConfigs.getByName("stableDebug")
         }
         release {
             isMinifyEnabled = false
