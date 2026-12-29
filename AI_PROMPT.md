@@ -8,7 +8,7 @@
 ## معلومات المشروع الأساسية (لا تغيّرها عشوائياً)
 - **اسم التطبيق الظاهر:** أفق للصور / OfoqSmart
 - **اسم المستودع الجديد على GitHub:** `ofoq-smart-apk`
-- **الإصدار الحالي:** `versionName = "3.0.2"` | `versionCode = 3000 + GITHUB_RUN_NUMBER`
+- **الإصدار الحالي:** `versionName = System.getenv("OFOQ_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "3.0.2"` | `versionCode = 3000 + GITHUB_RUN_NUMBER`
 - **معرف الحزمة (applicationId / namespace):** `com.ofoq.imagedownloader`
   - ملاحظة: حافظ عليه كما هو إن كنت تريد التحديث فوق النسخة السابقة دون فقدان البيانات والكوكيز، أو أضف `applicationIdSuffix = ".v3"` في `build.gradle.kts` فقط إذا طلب المستخدم تثبيته كتطبيق منفصل بجانب النسخة القديمة.
 - **مفتاح التوقيع:** يجب استخدام مفاتيح Repository Secrets الأربعة الدائمة فقط (`OFOQ_KEYSTORE_BASE64`, `OFOQ_KEYSTORE_PASSWORD`, `OFOQ_KEY_ALIAS`, `OFOQ_KEY_PASSWORD`). يفشل البناء إذا كان أي منها مفقودًا؛ لا تستخدم debug keystore أو cache كبديل.
