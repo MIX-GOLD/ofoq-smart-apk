@@ -76,9 +76,17 @@ jobs:
             echo "::error::The decoded keystore is empty or invalid."
             exit 1
           fi
-          keytool -list -keystore "$HOME/.android/ofoq-stable.jks" -storepass "$OFOQ_KEYSTORE_PASSWORD" -alias "$OFOQ_KEY_ALIAS" -keypass "$OFOQ_KEY_PASSWORD" >/dev/null
+          KEYSTORE_INFO="$(keytool -list -v -keystore "$HOME/.android/ofoq-stable.jks" -storepass "$OFOQ_KEYSTORE_PASSWORD" -alias "$OFOQ_KEY_ALIAS" -keypass "$OFOQ_KEY_PASSWORD")"
+          KEYSTORE_CERT_SHA256="$(printf '%s\n' "$KEYSTORE_INFO" | awk -F'SHA256: ' '/SHA256: / { print toupper($2); exit }' | tr -d ':[:space:]')"
+          EXPECTED_SIGNING_CERT_SHA256="AEF33C2EDE85067FEB9F0ADAD7A1B16C6FF4F7CEA684EABCF11D9D3E68F8D4C7"
+          echo "Decoded keystore certificate SHA-256: ${KEYSTORE_CERT_SHA256:-NOT_FOUND}"
+          if [ "$KEYSTORE_CERT_SHA256" != "$EXPECTED_SIGNING_CERT_SHA256" ]; then
+            echo "::error::OFOQ_KEYSTORE_BASE64 does not match the OfoqSmart signing key generated for this setup. Check the Base64 Secret value."
+            exit 1
+          fi
+          echo "OFOQ_EXPECTED_CERT_SHA256=$KEYSTORE_CERT_SHA256" >> "$GITHUB_ENV"
           echo "OFOQ_KEYSTORE_PATH=$HOME/.android/ofoq-stable.jks" >> "$GITHUB_ENV"
-          echo "Permanent signing keystore validated."
+          echo "Permanent signing keystore validated against its expected certificate."
 
       - name: Build Debug APK with permanent signing key
         env:
@@ -114,10 +122,15 @@ jobs:
             exit 1
           fi
           CERT_INFO="$("$APKSIGNER" verify --print-certs "$APK_SRC")"
-          SIGNING_CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print toupper($2); exit }' | tr -d ':')"
-          EXPECTED_SIGNING_CERT_SHA256="AEF33C2EDE85067FEB9F0ADAD7A1B16C6FF4F7CEA684EABCF11D9D3E68F8D4C7"
-          if [ "$SIGNING_CERT_SHA256" != "$EXPECTED_SIGNING_CERT_SHA256" ]; then
-            echo "::error::APK signing certificate does not match the permanent OfoqSmart keystore."
+          SIGNING_CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-256 digest:/ { print toupper($NF); exit }' | tr -d ':[:space:]')"
+          echo "APK signer certificate SHA-256: ${SIGNING_CERT_SHA256:-NOT_FOUND}"
+          if [ -z "$SIGNING_CERT_SHA256" ]; then
+            printf '%s\n' "$CERT_INFO"
+            echo "::error::Could not extract the APK signer certificate SHA-256 digest."
+            exit 1
+          fi
+          if [ "$SIGNING_CERT_SHA256" != "$OFOQ_EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK signing certificate differs from the verified permanent keystore certificate."
             exit 1
           fi
           SIGNING_CERT_SHA256_FORMATTED="$(printf '%s' "$SIGNING_CERT_SHA256" | sed 's/../&:/g; s/:$//')"
