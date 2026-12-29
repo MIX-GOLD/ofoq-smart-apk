@@ -3,6 +3,7 @@
   "files": [
     ".github/workflows/build-apk.yml",
     ".gitignore",
+    ".ofoqsmart-release-version.json",
     "AI_PROMPT.md",
     "README.md",
     "app/build.gradle.kts",

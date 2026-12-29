@@ -1,5 +1,5 @@
 name: Build OfoqSmart APK
-run-name: Build OfoqSmart v3.0.2
+run-name: Build OfoqSmart v3.0.3
 
 on:
   push:
@@ -154,7 +154,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfoqSmart-APK-v3.0.2
+          name: OfoqSmart-APK-v3.0.3
           if-no-files-found: error
           path: |
             app/build/outputs/apk/debug/OfoqSmart-v*.apk
