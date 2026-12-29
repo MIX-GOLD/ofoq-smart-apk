@@ -231,9 +231,22 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="5dp"
-                    android:text="يستخدم OpenRouter والنموذج المجاني فقط لفهم محتوى الصور واستخراج وسوم أدق. تُرسل الصور إلى مزود خارجي."
+                    android:text="يستخدم OpenRouter لتحليل الصور واستخراج وسوم إنجليزية أدق أو اختيار نموذج رؤية مجاني/مخصص."
                     android:textColor="#A1A1AA"
                     android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvOpenRouterStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_dark_chip"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="7dp"
+                    android:text="الحالة: غير مفعّل · النموذج: openrouter/free"
+                    android:textColor="#93C5FD"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
 
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btnOpenRouterApiKey"
@@ -246,6 +259,38 @@
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpenRouterModel"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_dark_chip"
+                        android:text="نموذج الرؤية AI"
+                        android:textAllCaps="false"
+                        android:textColor="#E4E4E7"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnOpenRouterTest"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_dark_chip"
+                        android:text="اختبار الاتصال"
+                        android:textAllCaps="false"
+                        android:textColor="#38BDF8"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- Guided keyboard setup -->

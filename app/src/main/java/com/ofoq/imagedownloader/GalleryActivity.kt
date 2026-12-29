@@ -420,6 +420,7 @@ class GalleryActivity : AppCompatActivity() {
         val actions = arrayOf(
             "معاينة الصورة مكبّرة",
             if (isSel) "إلغاء تحديد الصورة" else "تحديد الصورة",
+            "رفع إلى ImgBB",
             "نسخ رابط الصورة",
             "فتح الرابط في المتصفح",
             "مشاركة رابط الصورة"
@@ -430,19 +431,20 @@ class GalleryActivity : AppCompatActivity() {
                 when (which) {
                     0 -> openLightbox(position)
                     1 -> handleCardSelectOrRange(position, url)
-                    2 -> {
+                    2 -> runUnifiedImgbbUpload(listOf(url))
+                    3 -> {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Image URL", url))
                         Toast.makeText(this, "تم نسخ رابط الصورة", Toast.LENGTH_SHORT).show()
                     }
-                    3 -> {
+                    4 -> {
                         val intent = Intent(this, BrowserActivity::class.java).apply {
                             putExtra(BrowserActivity.EXTRA_INITIAL_URL, url)
                             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                         }
                         startActivity(intent)
                     }
-                    4 -> {
+                    5 -> {
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, url)
@@ -773,10 +775,15 @@ class GalleryActivity : AppCompatActivity() {
             val analyzedImageCount = cloudResult?.analyzedImages?.takeIf { it > 0 }
                 ?: visualResult.analyzedCount
 
-            val resolvedTitle = if (visualResult.analyzedCount > 0) {
-                PixivVisualAnalyzer.buildSuggestedTitle(visualResult.labels, originalTitle)
-            } else {
-                originalTitle
+            val resolvedTitle = when {
+                visualResult.analyzedCount > 0 ->
+                    PixivVisualAnalyzer.buildSuggestedTitle(visualResult.labels, originalTitle)
+                cloudTags.isNotEmpty() ->
+                    PixivVisualAnalyzer.buildSuggestedTitle(
+                        cloudTags.take(5).map { PixivVisualLabelScore(it.replace("_", " "), 1, 1f) },
+                        originalTitle
+                    )
+                else -> originalTitle
             }.replace(Regex("\\s+"), " ").trim().take(80)
 
             val keyboardTitle = if (hasVisualAnalysis) {
@@ -1665,6 +1672,11 @@ class GalleryActivity : AppCompatActivity() {
             dialog.dismiss()
             showDownloadDestinationDialog(targets)
         }
+        dialog.findViewById<Button>(R.id.btnOptionsImgbb).setOnClickListener {
+            dialog.dismiss()
+            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+            runUnifiedImgbbUpload(targets)
+        }
         dialog.findViewById<Button>(R.id.btnOptionsZip).setOnClickListener {
             dialog.dismiss()
             runSaveZip(targets)
@@ -1864,12 +1876,13 @@ class GalleryActivity : AppCompatActivity() {
             return
         }
 
+        val activeModel = OpenRouterKeyStore.getModel(this)
+        val hasOpenRouterKey = OpenRouterVisionAnalyzer.isConfigured(this)
         val message = buildString {
-            if (aiVisionModel.isNotBlank()) {
-                append("نموذج التحليل المستخدم: ")
-                append(aiVisionModel)
-                append("\n\n")
-            }
+            append("نموذج OpenRouter المُعد: ")
+            append(aiVisionModel.ifBlank { activeModel })
+            append(if (hasOpenRouterKey) " ✓" else " (غير مفعّل — أضف المفتاح)")
+            append("\n\n")
             append(
                 if (aiVisionModel.isNotBlank()) "وسوم تحليل OpenRouter AI:"
                 else "وسوم التصنيف المحلي الاحتياطي (ML Kit):"
@@ -1895,8 +1908,8 @@ class GalleryActivity : AppCompatActivity() {
             append(aiSuggestedPixivTags.joinToString("  ") { "#$it" })
         }
 
-        val content = ScrollView(this).apply {
-            isFillViewport = false
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(20, 8, 20, 8)
             addView(TextView(this@GalleryActivity).apply {
                 text = message
@@ -1907,7 +1920,12 @@ class GalleryActivity : AppCompatActivity() {
             })
         }
 
-        AlertDialog.Builder(this)
+        val content = ScrollView(this).apply {
+            isFillViewport = false
+            addView(container)
+        }
+
+        val dialog = AlertDialog.Builder(this)
             .setTitle("الوسوم المستخرجة (" + aiSuggestedPixivTags.size + ")")
             .setView(content)
             .setPositiveButton("نسخ الوسوم النهائية") { _, _ ->
@@ -1928,7 +1946,19 @@ class GalleryActivity : AppCompatActivity() {
                 Toast.makeText(this, "تم نسخ وسوم AI فقط", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إغلاق", null)
-            .show()
+            .create()
+
+        container.addView(TextView(this).apply {
+            text = if (hasOpenRouterKey) "⚙️ تغيير مفتاح أو نموذج OpenRouter AI" else "⚙️ إعداد مفتاح ونموذج OpenRouter AI الآن"
+            textSize = 13f
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(4, 14, 4, 6)
+            setOnClickListener {
+                dialog.dismiss()
+                startActivity(Intent(this@GalleryActivity, SettingsActivity::class.java))
+            }
+        })
+        dialog.show()
     }
 
     private fun savePixivTagsSidecar(
@@ -2200,11 +2230,11 @@ class GalleryActivity : AppCompatActivity() {
         addTile(
             icon = "☁",
             label = "ImgBB سحابي",
-            pathLabel = "حفظ وفتح ImgBB",
-            detail = "المسار اليدوي القديم"
+            pathLabel = "API مباشر أو ألبوم متصفح",
+            detail = "رفع فوري أو ألبوم تلقائي"
         ) {
             if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
-            runSaveAndOpenImgbb(targets)
+            runUnifiedImgbbUpload(targets)
         }
 
         addTile(
@@ -2612,6 +2642,168 @@ class GalleryActivity : AppCompatActivity() {
         showImgbbAlbumAndTitleDialog(targets)
     }
 
+    private fun runUnifiedImgbbUpload(targets: List<String>) {
+        if (targets.isEmpty()) return
+        val keyReady = ImgBBUploader.isConfigured(this)
+        val albumsCount = ImgbbAlbumsStore.getAlbums(this).size
+        val choices = arrayOf(
+            if (keyReady) "رفع مباشر عبر ImgBB API (فوري + نسخ الروابط)" else "رفع مباشر عبر ImgBB API (إضافة المفتاح ثم الرفع)",
+            "رفع وإنشاء ألبوم في متصفح ImgBB (تلقائي)",
+            "إدارة ألبومات ImgBB ($albumsCount)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("رفع إلى ImgBB (${targets.size} صورة)")
+            .setItems(choices) { _, which ->
+                when (which) {
+                    0 -> runDirectApiImgbbUpload(targets)
+                    1 -> showImgbbAlbumAndTitleDialog(targets)
+                    else -> showImgbbAlbumsManagerDialog()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun promptQuickImgbbApiKey(onSaved: () -> Unit) {
+        val input = EditText(this).apply {
+            hint = "أدخل مفتاح ImgBB API Key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(ImgBBKeyStore.get(this@GalleryActivity))
+            setSelection(text.length)
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("إعداد مفتاح ImgBB API")
+            .setMessage("يُحفظ المفتاح مشفراً على جهازك فقط. يمكنك جلبه من api.imgbb.com.")
+            .setView(input)
+            .setPositiveButton("حفظ والمتابعة", null)
+            .setNegativeButton("إلغاء", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val key = input.text.toString().trim()
+                if (key.isBlank()) {
+                    input.error = "أدخل مفتاح ImgBB"
+                    return@setOnClickListener
+                }
+                ImgBBKeyStore.save(this, key)
+                dlg.dismiss()
+                Toast.makeText(this, "تم حفظ مفتاح ImgBB", Toast.LENGTH_SHORT).show()
+                onSaved()
+            }
+        }
+        dlg.show()
+    }
+
+    private fun runDirectApiImgbbUpload(targets: List<String>) {
+        if (!ImgBBUploader.isConfigured(this)) {
+            promptQuickImgbbApiKey { runDirectApiImgbbUpload(targets) }
+            return
+        }
+        val deduped = ImgbbAlbumsStore.filterNotYetUploadedUrls(this, targets)
+        val freshTargets = deduped.first
+        val skippedCount = deduped.second
+        if (freshTargets.isEmpty()) {
+            Toast.makeText(
+                this,
+                "جميع الصور المختارة ($skippedCount صورة) مرفوعة مسبقاً على ImgBB — تم منع التكرار تلقائياً",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val folderTitle = ImgbbAlbumsStore.formatShortAlbumTitle(
+            aiSuggestedPixivTitle.ifBlank { pageTitle }
+        )
+        val targetAlbum = ImgbbAlbumsStore.findOrCreateAlbum(
+            this,
+            folderTitle,
+            ImgbbAlbumsStore.filterEnglishTagsCsv(aiSuggestedPixivTags, folderTitle, 18),
+            "public",
+            "",
+            pageUrl
+        )
+        showImgbbPrepBanner(0, freshTargets.size, "جاري الرفع عبر ImgBB API (0/${freshTargets.size})...")
+        Toast.makeText(this, "بدء الرفع المباشر إلى ImgBB (${freshTargets.size} صورة)...", Toast.LENGTH_SHORT).show()
+
+        worker.execute {
+            val uploadedLinks = mutableListOf<String>()
+            val failedReasons = mutableListOf<String>()
+            freshTargets.forEachIndexed { idx, url ->
+                val fetched = ImageNetworkHelper.fetchBytes(url, pageUrl)
+                if (fetched == null || fetched.first.isEmpty()) {
+                    failedReasons.add("الصورة ${idx + 1}: تعذر تنزيل البيانات من المصدر")
+                } else {
+                    val mimeExt = when {
+                        fetched.second.contains("png", true) -> "png"
+                        fetched.second.contains("webp", true) -> "webp"
+                        fetched.second.contains("gif", true) -> "gif"
+                        else -> inferExt(url)
+                    }
+                    val base = buildFormattedBaseName(url, idx)
+                    val uploadRes = ImgBBUploader.uploadBytes(this, fetched.first, "$base.$mimeExt")
+                    if (uploadRes.success) {
+                        val link = uploadRes.directUrl.ifBlank { uploadRes.displayUrl }
+                        if (link.isNotBlank()) uploadedLinks.add(link)
+                        ImgbbAlbumsStore.addItem(
+                            this,
+                            title = base,
+                            imageUrl = link.ifBlank { uploadRes.viewerUrl },
+                            albumId = targetAlbum?.id.orEmpty(),
+                            sourceUrl = url
+                        )
+                    } else {
+                        failedReasons.add("الصورة ${idx + 1}: ${uploadRes.errorMessage.ifBlank { "فشل الرفع" }}")
+                    }
+                }
+                val doneNow = idx + 1
+                runOnUiThread {
+                    showImgbbPrepBanner(
+                        doneNow,
+                        freshTargets.size,
+                        "جاري الرفع عبر ImgBB API ($doneNow/${freshTargets.size})..."
+                    )
+                }
+            }
+            runOnUiThread {
+                hideImgbbPrepBanner()
+                if (uploadedLinks.isNotEmpty()) {
+                    val allLinksText = uploadedLinks.joinToString("\n")
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("ImgBB Direct URLs", allLinksText))
+                }
+                val summary = buildString {
+                    append("تم رفع ${uploadedLinks.size} من أصل ${freshTargets.size} صورة عبر ImgBB API.")
+                    if (skippedCount > 0) append("\nتم تخطي $skippedCount صورة مرفوعة مسبقاً.")
+                    if (targetAlbum != null) append("\nالمجموعة المحلية: ${targetAlbum.title}")
+                    if (uploadedLinks.isNotEmpty()) {
+                        append("\n\nتم نسخ الروابط المباشرة للحافظة:")
+                        append("\n")
+                        append(uploadedLinks.take(5).joinToString("\n"))
+                        if (uploadedLinks.size > 5) append("\n... (+${uploadedLinks.size - 5} رابط)")
+                    }
+                    if (failedReasons.isNotEmpty()) {
+                        append("\n\nملاحظات الفشل:\n")
+                        append(failedReasons.take(4).joinToString("\n"))
+                    }
+                }
+                val dlgBuilder = AlertDialog.Builder(this@GalleryActivity)
+                    .setTitle(if (uploadedLinks.isNotEmpty()) "نتيجة الرفع إلى ImgBB" else "تعذر الرفع إلى ImgBB")
+                    .setMessage(summary)
+                    .setPositiveButton("حسنًا", null)
+                if (uploadedLinks.isNotEmpty()) {
+                    val allLinksText = uploadedLinks.joinToString("\n")
+                    dlgBuilder.setNeutralButton("مشاركة الروابط") { _, _ ->
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, allLinksText)
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "مشاركة روابط ImgBB"))
+                    }
+                }
+                dlgBuilder.show()
+            }
+        }
+    }
+
     private fun showImgbbAlbumAndTitleDialog(targets: List<String>) {
         val albums = ImgbbAlbumsStore.getAlbums(this)
         val albumChoices = mutableListOf("بدون ألبوم")
@@ -2896,13 +3088,26 @@ class GalleryActivity : AppCompatActivity() {
                         }
                     }
                     2 -> {
-                        val links = items.joinToString("\n") { it.imageUrl }
-                        if (links.isEmpty()) {
+                        if (items.isEmpty()) {
                             Toast.makeText(this, "لا توجد روابط لنسخها في هذا الألبوم", Toast.LENGTH_SHORT).show()
                         } else {
-                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText(album.title, links))
-                            Toast.makeText(this, "تم نسخ ${items.size} رابط من ألبوم ${album.title}", Toast.LENGTH_SHORT).show()
+                            val formats = arrayOf(
+                                "روابط مباشرة (Direct)" to "direct",
+                                "كود HTML (<img ... />)" to "html",
+                                "BBCode ([img]...[/img])" to "bbcode",
+                                "Markdown (![title](url))" to "markdown",
+                                "صفحات العرض / المصدر" to "viewer"
+                            )
+                            AlertDialog.Builder(this)
+                                .setTitle("تصدير روابط «${album.title}» (${items.size})")
+                                .setItems(formats.map { it.first }.toTypedArray()) { _, fmtIdx ->
+                                    val formatted = ImgbbAlbumsStore.formatAlbumLinks(album.title, items, formats[fmtIdx].second)
+                                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText(album.title, formatted))
+                                    Toast.makeText(this, "تم نسخ ${items.size} رابط من ألبوم ${album.title}", Toast.LENGTH_SHORT).show()
+                                }
+                                .setNegativeButton("رجوع", null)
+                                .show()
                         }
                     }
                     3 -> {
@@ -2965,6 +3170,7 @@ class GalleryActivity : AppCompatActivity() {
         val ivFull = dialog.findViewById<ImageView>(R.id.ivLightboxFull)
         val tvInfo = dialog.findViewById<TextView>(R.id.tvLightboxInfo)
         val btnSelect = dialog.findViewById<Button>(R.id.btnLightboxSelect)
+        val btnImgbb = dialog.findViewById<Button>(R.id.btnLightboxImgbb)
         val btnDownload = dialog.findViewById<Button>(R.id.btnLightboxDownload)
 
         fun renderSlide() {
@@ -2995,6 +3201,9 @@ class GalleryActivity : AppCompatActivity() {
             adapter.notifyItemChanged(currentIndex)
             updateSelectionUi()
             renderSlide()
+        }
+        btnImgbb.setOnClickListener {
+            runUnifiedImgbbUpload(listOf(visibleImages[currentIndex]))
         }
         btnDownload.setOnClickListener {
             showDownloadOptionsDialog(listOf(visibleImages[currentIndex]))

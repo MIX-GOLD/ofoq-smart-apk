@@ -43,6 +43,10 @@ class FilesActivity : AppCompatActivity() {
     private val localUris = mutableListOf<Uri>()
     private val uploadWorker = Executors.newSingleThreadExecutor()
     private lateinit var btnUploadImgBB: Button
+    private lateinit var btnUploadFolderImgbb: Button
+    private lateinit var btnGenerateFolderAiTags: Button
+    private var pendingVisionTargetFolder: PixivFolderRecord? = null
+    private var pendingVisionReplaceMode: Boolean = true
     private var folders: List<PixivFolderRecord> = emptyList()
     private var filteredFolders: List<PixivFolderRecord> = emptyList()
     private var selectedFolderId: String? = null
@@ -70,6 +74,20 @@ class FilesActivity : AppCompatActivity() {
         }
     }
 
+    private val visionImagePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val folder = pendingVisionTargetFolder ?: folders.firstOrNull { it.id == selectedFolderId }
+        val replaceMode = pendingVisionReplaceMode
+        pendingVisionTargetFolder = null
+        if (folder == null || uris.isNullOrEmpty()) return@registerForActivityResult
+        uris.forEach { uri ->
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+            }
+        }
+        runFolderOpenRouterVisionTagging(folder, uris.take(12), replaceMode)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_files)
@@ -78,13 +96,27 @@ class FilesActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.btnFilesBack).setOnClickListener { finish() }
         findViewById<Button>(R.id.btnImgBBSettings).setOnClickListener { configureImgBBKey() }
+        findViewById<Button>(R.id.btnManageImgbbAlbums).setOnClickListener { showImgbbAlbumsManagerDialog() }
         btnUploadImgBB = findViewById(R.id.btnUploadImgBB)
+        btnUploadFolderImgbb = findViewById(R.id.btnUploadFolderImgbb)
+        btnGenerateFolderAiTags = findViewById(R.id.btnGenerateFolderAiTags)
         btnUploadImgBB.setOnClickListener {
             if (!ImgBBUploader.isConfigured(this)) {
                 configureImgBBKey { imagePicker.launch(arrayOf("image/*")) }
             } else {
                 imagePicker.launch(arrayOf("image/*"))
             }
+        }
+        btnUploadFolderImgbb.setOnClickListener {
+            uploadActiveViewBatchToImgBB()
+        }
+        btnGenerateFolderAiTags.setOnClickListener {
+            val active = folders.firstOrNull { it.id == selectedFolderId }
+            if (active == null) {
+                Toast.makeText(this, "اختر مجلدًا أولاً لتوليد وسوم AI له", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            promptGenerateFolderVisionTags(active)
         }
         tvEmpty = findViewById(R.id.tvFilesEmpty)
         etFilesSearch = findViewById(R.id.etFilesSearch)
@@ -118,23 +150,73 @@ class FilesActivity : AppCompatActivity() {
             val active = folders.firstOrNull { it.id == selectedFolderId } ?: return@setOnClickListener
             val shortAlbumTitle = ImgbbAlbumsStore.formatShortAlbumTitle(active.title)
             val tagsDesc = ImgbbAlbumsStore.filterEnglishTagsCsv(active.tags, shortAlbumTitle, 18)
-            AppSessionData.pendingImgbbAlbumTitle = shortAlbumTitle
-            AppSessionData.pendingImgbbAlbumDesc = tagsDesc
-            AppSessionData.pendingImgbbImageUrls = emptyList()
-            AppSessionData.pendingImgbbAlbumPrivacy = "public"
-            AppSessionData.pendingImgbbBatchUris = localUris.toList()
-            AppSessionData.pendingImgbbBatchFolderTitle = shortAlbumTitle
-            AppSessionData.pendingImgbbBatchTotal = localUris.size
-            val targetUrl = AppSettingsStore.getImgbbProfileUrl(this).ifBlank { "https://imgbb.com/" }
-            Toast.makeText(
-                this,
-                "جاري فتح ImgBB لإنشاء ألبوم «$shortAlbumTitle» ورفع ${localUris.size} صورة تلقائياً...",
-                Toast.LENGTH_LONG
-            ).show()
-            val browser = Intent(this, BrowserActivity::class.java).apply {
-                putExtra(BrowserActivity.EXTRA_INITIAL_URL, targetUrl)
+            if (localUris.isEmpty()) {
+                AlertDialog.Builder(this)
+                    .setTitle("مجلد «$shortAlbumTitle»")
+                    .setMessage(
+                        "لا توجد صور محلية داخل Downloads/OfoqImages/${active.safeDirName} حالياً. يمكنك رفع صور عبر اختيارها من الجهاز، أو فتح ImgBB في المتصفح."
+                    )
+                    .setPositiveButton("فتح ImgBB") { _, _ ->
+                        val targetUrl = AppSettingsStore.getImgbbProfileUrl(this).ifBlank { "https://imgbb.com/" }
+                        startActivity(Intent(this, BrowserActivity::class.java).apply {
+                            putExtra(BrowserActivity.EXTRA_INITIAL_URL, targetUrl)
+                        })
+                    }
+                    .setNeutralButton("اختيار صورة للرفع") { _, _ ->
+                        if (!ImgBBUploader.isConfigured(this)) {
+                            configureImgBBKey { imagePicker.launch(arrayOf("image/*")) }
+                        } else {
+                            imagePicker.launch(arrayOf("image/*"))
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+                return@setOnClickListener
             }
-            startActivity(browser)
+            val options = arrayOf(
+                "رفع صور المجلد مباشرة عبر ImgBB API (${localUris.size} صورة)",
+                "فتح ImgBB في المتصفح وإنشاء الألبوم تلقائياً (${localUris.size} صورة)"
+            )
+            AlertDialog.Builder(this)
+                .setTitle("ألبوم ImgBB — $shortAlbumTitle")
+                .setItems(options) { _, which ->
+                    if (which == 0) {
+                        uploadBatchUrisToImgBB(
+                            uris = localUris.toList(),
+                            albumTitle = shortAlbumTitle,
+                            albumDesc = tagsDesc,
+                            sourceUrl = active.sourceUrl
+                        )
+                    } else {
+                        AppSessionData.pendingImgbbAlbumTitle = shortAlbumTitle
+                        AppSessionData.pendingImgbbAlbumDesc = tagsDesc
+                        AppSessionData.pendingImgbbImageUrls = emptyList()
+                        AppSessionData.pendingImgbbAlbumPrivacy = "public"
+                        AppSessionData.pendingImgbbBatchUris = localUris.toList()
+                        AppSessionData.pendingImgbbBatchFolderTitle = shortAlbumTitle
+                        AppSessionData.pendingImgbbBatchTotal = localUris.size
+                        val targetUrl = AppSettingsStore.getImgbbProfileUrl(this).ifBlank { "https://imgbb.com/" }
+                        Toast.makeText(
+                            this,
+                            "جاري فتح ImgBB لإنشاء ألبوم «$shortAlbumTitle» ورفع ${localUris.size} صورة تلقائياً...",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        val browser = Intent(this, BrowserActivity::class.java).apply {
+                            putExtra(BrowserActivity.EXTRA_INITIAL_URL, targetUrl)
+                        }
+                        startActivity(browser)
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+        findViewById<Button>(R.id.btnExportFolderZip).setOnClickListener {
+            val active = folders.firstOrNull { it.id == selectedFolderId } ?: return@setOnClickListener
+            exportSelectedFolderZip(active)
+        }
+        findViewById<Button>(R.id.btnEditFolderTags).setOnClickListener {
+            val active = folders.firstOrNull { it.id == selectedFolderId } ?: return@setOnClickListener
+            promptEditFolderTags(active)
         }
         findViewById<Button>(R.id.btnRenameFolder).setOnClickListener {
             val active = folders.firstOrNull { it.id == selectedFolderId } ?: return@setOnClickListener
@@ -150,6 +232,10 @@ class FilesActivity : AppCompatActivity() {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Pixiv Tags", text))
             Toast.makeText(this, "تم نسخ ${active.tags.size} وسم إلى الحافظة", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnFolderMoreActions).setOnClickListener {
+            val active = folders.firstOrNull { it.id == selectedFolderId } ?: return@setOnClickListener
+            showFolderMoreActionsDialog(active)
         }
 
         refreshList()
@@ -194,24 +280,624 @@ class FilesActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun configureOpenRouterKeyDialog(afterSave: (() -> Unit)? = null) {
+        val input = EditText(this).apply {
+            hint = "sk-or-v1-..."
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(OpenRouterKeyStore.get(this@FilesActivity))
+            setSelection(text.length)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("إعداد OpenRouter AI")
+            .setMessage("أدخل مفتاح OpenRouter API المجاني. يُحفظ مشفرًا على الجهاز فقط (النموذج النشط: ${OpenRouterKeyStore.getModel(this)}).")
+            .setView(input)
+            .setPositiveButton("حفظ", null)
+            .setNeutralButton("فتح الإعدادات") { _, _ ->
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            .setNegativeButton("إلغاء", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val apiKey = input.text.toString().trim()
+                if (apiKey.isBlank()) {
+                    input.error = "أدخل مفتاح OpenRouter"
+                    return@setOnClickListener
+                }
+                OpenRouterKeyStore.save(this, apiKey)
+                dialog.dismiss()
+                Toast.makeText(this, "تم حفظ مفتاح OpenRouter على هذا الجهاز", Toast.LENGTH_SHORT).show()
+                afterSave?.invoke()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun promptGenerateFolderVisionTags(folder: PixivFolderRecord) {
+        if (!OpenRouterVisionAnalyzer.isConfigured(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("مفتاح OpenRouter غير مضاف")
+                .setMessage("لتوليد وسوم AI بصريًا لهذا المجلد، أضف مفتاح OpenRouter API المجاني أو افتح الإعدادات لاختيار النموذج.")
+                .setPositiveButton("إدخال المفتاح الآن") { _, _ ->
+                    configureOpenRouterKeyDialog { promptGenerateFolderVisionTags(folder) }
+                }
+                .setNeutralButton("فتح الإعدادات") { _, _ ->
+                    startActivity(Intent(this, SettingsActivity::class.java))
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+            return
+        }
+
+        val folderUris = localUris.take(12)
+        val items = if (folderUris.isNotEmpty()) {
+            arrayOf(
+                "تحليل صور المجلد واستبدال الوسوم (${folderUris.size} صورة)",
+                "تحليل صور المجلد ودمج الوسوم الجديدة",
+                "اختيار صور من الجهاز وتوليد وسوم (استبدال)",
+                "اختيار صور من الجهاز ودمج الوسوم"
+            )
+        } else {
+            arrayOf(
+                "اختيار صور من الجهاز وتوليد وسوم (استبدال)",
+                "اختيار صور من الجهاز ودمج الوسوم"
+            )
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("وسوم AI — ${folder.title}")
+            .setItems(items) { _, which ->
+                if (folderUris.isNotEmpty()) {
+                    when (which) {
+                        0 -> runFolderOpenRouterVisionTagging(folder, folderUris, true)
+                        1 -> runFolderOpenRouterVisionTagging(folder, folderUris, false)
+                        2 -> {
+                            pendingVisionTargetFolder = folder
+                            pendingVisionReplaceMode = true
+                            visionImagePicker.launch(arrayOf("image/*"))
+                        }
+                        else -> {
+                            pendingVisionTargetFolder = folder
+                            pendingVisionReplaceMode = false
+                            visionImagePicker.launch(arrayOf("image/*"))
+                        }
+                    }
+                } else {
+                    pendingVisionTargetFolder = folder
+                    pendingVisionReplaceMode = (which == 0)
+                    visionImagePicker.launch(arrayOf("image/*"))
+                }
+            }
+            .setNeutralButton("إعداد OpenRouter") { _, _ ->
+                configureOpenRouterKeyDialog()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun runFolderOpenRouterVisionTagging(
+        folder: PixivFolderRecord,
+        uris: List<Uri>,
+        replaceMode: Boolean
+    ) {
+        if (uris.isEmpty()) return
+        btnGenerateFolderAiTags.isEnabled = false
+        val activeModel = OpenRouterKeyStore.getModel(this)
+        val progressDialog = AlertDialog.Builder(this)
+            .setTitle("تحليل الصور عبر OpenRouter AI")
+            .setMessage("جارٍ التحضير لتحليل ${uris.size} صورة باستخدام $activeModel...")
+            .setCancelable(false)
+            .create()
+        progressDialog.show()
+
+        uploadWorker.execute {
+            val result = OpenRouterVisionAnalyzer.analyzeUris(
+                context = this,
+                imageUris = uris,
+                sourceTitle = folder.title,
+                pixivTags = folder.tags
+            ) { finished, total ->
+                runOnUiThread {
+                    if (progressDialog.isShowing) {
+                        progressDialog.setMessage("جارٍ تحليل الصورة $finished من $total عبر $activeModel...")
+                    }
+                }
+            }
+
+            val cleanGenerated = PixivFoldersStore.extractEnglishOnlyTags(result.tags, 28)
+                .ifEmpty { result.tags.map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }.distinct().take(28) }
+
+            val mergedTags = if (replaceMode) {
+                cleanGenerated
+            } else {
+                (folder.tags + cleanGenerated)
+                    .map { it.trim().removePrefix("#") }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(40)
+            }
+
+            if (cleanGenerated.isNotEmpty()) {
+                PixivFoldersStore.updateTags(this, folder.id, mergedTags)
+            }
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (progressDialog.isShowing) progressDialog.dismiss()
+                btnGenerateFolderAiTags.isEnabled = true
+                if (cleanGenerated.isNotEmpty()) {
+                    refreshList()
+                    showFolderVisionTagsResult(folder.title, result, cleanGenerated, mergedTags, replaceMode)
+                } else {
+                    val err = result.errorMessage?.ifBlank { null } ?: "تعذر استخراج وسوم بصرية من الصور."
+                    AlertDialog.Builder(this)
+                        .setTitle("تعذر توليد وسوم AI")
+                        .setMessage(err)
+                        .setPositiveButton("حسنًا", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun showFolderVisionTagsResult(
+        folderTitle: String,
+        result: OpenRouterTagResult,
+        generatedTags: List<String>,
+        savedTags: List<String>,
+        replaceMode: Boolean
+    ) {
+        val modelText = result.modelUsed.ifBlank { OpenRouterKeyStore.getModel(this) }
+        val modeLabel = if (replaceMode) "استبدال وسوم المجلد" else "دمج مع الوسوم الحالية"
+        val message = buildString {
+            append("تم تحليل ${result.analyzedImages} صورة بنجاح ($modeLabel).\n")
+            append("النموذج: $modelText\n")
+            if (!result.errorMessage.isNullOrBlank()) {
+                append("ملاحظة: ${result.errorMessage}\n")
+            }
+            append("\nالوسوم المولّدة (${generatedTags.size}):\n")
+            append(generatedTags.joinToString("  ") { "#$it" })
+            append("\n\nإجمالي وسوم المجلد المحفوظة (${savedTags.size}):\n")
+            append(savedTags.joinToString("  ") { "#$it" })
+        }
+        AlertDialog.Builder(this)
+            .setTitle("نتيجة وسوم AI — $folderTitle")
+            .setMessage(message)
+            .setPositiveButton("نسخ الوسوم") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Ofoq Folder AI Tags", savedTags.joinToString(" ") { "#$it" }))
+                Toast.makeText(this, "تم نسخ ${savedTags.size} وسم", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun exportSelectedFolderZip(folder: PixivFolderRecord) {
+        val targetUris = localUris.toList()
+        if (targetUris.isEmpty()) {
+            Toast.makeText(this, "لا توجد صور محلية داخل هذا المجلد لتصديرها", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val progressDialog = AlertDialog.Builder(this)
+            .setTitle("تصدير ZIP للمجلد")
+            .setMessage("جارٍ ضغط ${targetUris.size} صورة مع ملف الوسوم...")
+            .setCancelable(false)
+            .create()
+        progressDialog.show()
+
+        uploadWorker.execute {
+            val result = ImageNetworkHelper.saveLocalFolderZipToDownloads(
+                context = this,
+                uris = targetUris,
+                folderTitle = folder.title,
+                safeDirName = folder.safeDirName,
+                tags = folder.tags,
+                sourceUrl = folder.sourceUrl
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (progressDialog.isShowing) progressDialog.dismiss()
+                if (result != null) {
+                    val zipName = result.first
+                    val zipUri = result.second
+                    val builder = AlertDialog.Builder(this)
+                        .setTitle("تم إنشاء الأرشيف بنجاح")
+                        .setMessage("تم حفظ ${zipName} داخل مجلد Downloads/OfoqImages/${folder.safeDirName} مع ملف الوسوم النصي.")
+                        .setPositiveButton("حسنًا", null)
+                    if (zipUri != null) {
+                        builder.setNeutralButton("مشاركة ZIP") { _, _ ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/zip"
+                                putExtra(Intent.EXTRA_STREAM, zipUri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(shareIntent, "مشاركة أرشيف المجلد"))
+                        }
+                    }
+                    builder.show()
+                } else {
+                    Toast.makeText(this, "تعذر إنشاء أرشيف ZIP للمجلد", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun promptEditFolderTags(folder: PixivFolderRecord) {
+        val et = EditText(this).apply {
+            hint = "اكتب الوسوم مفصولة بمسافة أو فاصلة..."
+            setText(folder.tags.joinToString(" ") { "#$it" })
+            setSelection(text.length)
+            minLines = 3
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("تعديل وسوم — ${folder.title}")
+            .setView(et)
+            .setPositiveButton("حفظ") { _, _ ->
+                val raw = et.text.toString()
+                val parsed = raw.split(Regex("[\\s,،]+"))
+                    .map { it.trim().removePrefix("#") }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(40)
+                PixivFoldersStore.updateTags(this, folder.id, parsed)
+                refreshList()
+                Toast.makeText(this, "تم تحديث ${parsed.size} وسم للمجلد", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .create()
+        dlg.setOnShowListener {
+            et.requestFocus()
+            et.postDelayed({
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT)
+            }, 120L)
+        }
+        dlg.show()
+    }
+
+    private fun showFolderMoreActionsDialog(folder: PixivFolderRecord) {
+        val items = mutableListOf(
+            "إدارة ألبومات ImgBB وتصدير الروابط",
+            "تعديل وسوم المجلد",
+            "تعديل عنوان المجلد",
+            "حذف المجلد من القائمة (مع بقاء الصور)"
+        )
+        if (folder.sourceUrl.isNotBlank()) {
+            items.add(0, "فتح رابط المصدر في المتصفح")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(folder.title)
+            .setItems(items.toTypedArray()) { _, which ->
+                val offset = if (folder.sourceUrl.isNotBlank()) 1 else 0
+                if (folder.sourceUrl.isNotBlank() && which == 0) {
+                    startActivity(Intent(this, BrowserActivity::class.java).apply {
+                        putExtra(BrowserActivity.EXTRA_INITIAL_URL, folder.sourceUrl)
+                    })
+                    return@setItems
+                }
+                when (which - offset) {
+                    0 -> showImgbbAlbumsManagerDialog()
+                    1 -> promptEditFolderTags(folder)
+                    2 -> promptRenameFolder(folder)
+                    3 -> confirmDeleteFolder(folder)
+                }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun confirmDeleteFolder(folder: PixivFolderRecord) {
+        AlertDialog.Builder(this)
+            .setTitle("حذف المجلد")
+            .setMessage("هل تريد إزالة مجلد «${folder.title}» من القائمة؟ ستبقى الصور المحفوظة على جهازك كما هي.")
+            .setPositiveButton("حذف") { _, _ ->
+                PixivFoldersStore.delete(this, folder.id)
+                if (selectedFolderId == folder.id) selectedFolderId = null
+                refreshList()
+                Toast.makeText(this, "تم حذف المجلد من القائمة", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun showImgbbAlbumsManagerDialog() {
+        val albums = ImgbbAlbumsStore.getAlbums(this)
+        val rows = mutableListOf("+ إنشاء ألبوم ImgBB جديد")
+        albums.forEach { alb ->
+            val count = ImgbbAlbumsStore.getItems(this, alb.id).size
+            rows.add("${alb.title} ($count صورة)")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("ألبومات ImgBB (${albums.size})")
+            .setItems(rows.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    promptCreateImgbbAlbumDialog { showImgbbAlbumsManagerDialog() }
+                } else {
+                    showImgbbAlbumActionsDialog(albums[which - 1])
+                }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun promptCreateImgbbAlbumDialog(onCreated: () -> Unit) {
+        val density = resources.displayMetrics.density
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (6 * density).toInt())
+        }
+        val etTitle = EditText(this).apply { hint = "عنوان الألبوم" }
+        val etDesc = EditText(this).apply { hint = "وصف أو وسوم إنجليزية (اختياري)" }
+        box.addView(etTitle)
+        box.addView(etDesc)
+        AlertDialog.Builder(this)
+            .setTitle("إنشاء ألبوم ImgBB جديد")
+            .setView(box)
+            .setPositiveButton("إنشاء") { _, _ ->
+                val title = etTitle.text.toString().trim()
+                if (title.isEmpty()) {
+                    Toast.makeText(this, "أدخل عنوان الألبوم", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                ImgbbAlbumsStore.createAlbum(this, title, etDesc.text.toString().trim(), "public")
+                Toast.makeText(this, "تم إنشاء الألبوم «$title»", Toast.LENGTH_SHORT).show()
+                onCreated()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun showImgbbAlbumActionsDialog(album: ImgbbAlbumRecord) {
+        val items = ImgbbAlbumsStore.getItems(this, album.id)
+        val actions = arrayOf(
+            "تعديل عنوان الألبوم",
+            "تعديل عناوين الصور (${items.size})",
+            "تصدير ونسخ روابط الألبوم",
+            "فتح ImgBB في المتصفح",
+            "حذف الألبوم"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(album.title)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> {
+                        val etRename = EditText(this).apply { setText(album.title) }
+                        AlertDialog.Builder(this)
+                            .setTitle("تعديل عنوان الألبوم")
+                            .setView(etRename)
+                            .setPositiveButton("حفظ") { _, _ ->
+                                if (ImgbbAlbumsStore.renameAlbum(this, album.id, etRename.text.toString())) {
+                                    Toast.makeText(this, "تم تعديل عنوان الألبوم", Toast.LENGTH_SHORT).show()
+                                }
+                                showImgbbAlbumsManagerDialog()
+                            }
+                            .setNegativeButton("إلغاء", null)
+                            .show()
+                    }
+                    1 -> {
+                        if (items.isEmpty()) {
+                            Toast.makeText(this, "لا توجد صور داخل هذا الألبوم بعد", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val labels = items.map { it.title }.toTypedArray()
+                            AlertDialog.Builder(this)
+                                .setTitle("اختر صورة لتعديل عنوانها")
+                                .setItems(labels) { _, idx ->
+                                    val chosen = items[idx]
+                                    val etImgTitle = EditText(this).apply { setText(chosen.title) }
+                                    AlertDialog.Builder(this)
+                                        .setTitle("تعديل عنوان الصورة")
+                                        .setView(etImgTitle)
+                                        .setPositiveButton("حفظ") { _, _ ->
+                                            if (ImgbbAlbumsStore.renameItemTitle(this, chosen.id, etImgTitle.text.toString())) {
+                                                Toast.makeText(this, "تم تعديل عنوان الصورة", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        .setNegativeButton("إلغاء", null)
+                                        .show()
+                                }
+                                .setNegativeButton("رجوع", null)
+                                .show()
+                        }
+                    }
+                    2 -> showExportAlbumLinksDialog(album, items)
+                    3 -> {
+                        val destUrl = album.albumUrl.ifBlank { "https://imgbb.com/" }
+                        startActivity(Intent(this, BrowserActivity::class.java).apply {
+                            putExtra(BrowserActivity.EXTRA_INITIAL_URL, destUrl)
+                        })
+                    }
+                    4 -> {
+                        ImgbbAlbumsStore.deleteAlbum(this, album.id)
+                        Toast.makeText(this, "تم حذف الألبوم مع الإبقاء على الصور", Toast.LENGTH_SHORT).show()
+                        showImgbbAlbumsManagerDialog()
+                    }
+                }
+            }
+            .setNegativeButton("رجوع", null)
+            .show()
+    }
+
+    private fun showExportAlbumLinksDialog(album: ImgbbAlbumRecord, items: List<ImgbbItemRecord>) {
+        if (items.isEmpty()) {
+            Toast.makeText(this, "لا توجد روابط لنسخها في هذا الألبوم", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val formats = arrayOf(
+            "روابط مباشرة (Direct)" to "direct",
+            "كود HTML (<img ... />)" to "html",
+            "BBCode ([img]...[/img])" to "bbcode",
+            "Markdown (![title](url))" to "markdown",
+            "صفحات العرض / المصدر" to "viewer"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("تصدير روابط «${album.title}» (${items.size})")
+            .setItems(formats.map { it.first }.toTypedArray()) { _, which ->
+                val fmt = formats[which].second
+                val formatted = ImgbbAlbumsStore.formatAlbumLinks(album.title, items, fmt)
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText(album.title, formatted))
+                Toast.makeText(this, "تم نسخ ${items.size} رابط بصيغة ${formats[which].first}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("رجوع", null)
+            .show()
+    }
+
+    private fun uploadActiveViewBatchToImgBB() {
+        if (localUris.isEmpty()) {
+            Toast.makeText(this, "لا توجد صور معروضة حالياً لرفعها", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val active = folders.firstOrNull { it.id == selectedFolderId }
+        val albumTitle = active?.let { ImgbbAlbumsStore.formatShortAlbumTitle(it.title) } ?: "OfoqImages"
+        val albumDesc = active?.let { ImgbbAlbumsStore.filterEnglishTagsCsv(it.tags, albumTitle, 18) } ?: ""
+        val sourceUrl = active?.sourceUrl.orEmpty()
+        uploadBatchUrisToImgBB(localUris.toList(), albumTitle, albumDesc, sourceUrl)
+    }
+
+    private fun uploadBatchUrisToImgBB(
+        uris: List<Uri>,
+        albumTitle: String,
+        albumDesc: String,
+        sourceUrl: String
+    ) {
+        if (uris.isEmpty()) return
+        if (!ImgBBUploader.isConfigured(this)) {
+            configureImgBBKey { uploadBatchUrisToImgBB(uris, albumTitle, albumDesc, sourceUrl) }
+            return
+        }
+        btnUploadImgBB.isEnabled = false
+        btnUploadFolderImgbb.isEnabled = false
+        val progressDialog = AlertDialog.Builder(this)
+            .setTitle("رفع جماعي إلى ImgBB")
+            .setMessage("جارٍ التحضير لرفع ${uris.size} صورة...")
+            .setCancelable(false)
+            .create()
+        progressDialog.show()
+
+        val targetAlbum = ImgbbAlbumsStore.findOrCreateAlbum(
+            this,
+            albumTitle,
+            albumDesc,
+            "public",
+            "",
+            sourceUrl
+        )
+        uploadWorker.execute {
+            val uploadedLinks = mutableListOf<String>()
+            val failedMessages = mutableListOf<String>()
+            uris.forEachIndexed { idx, uri ->
+                val step = idx + 1
+                runOnUiThread {
+                    if (progressDialog.isShowing) {
+                        progressDialog.setMessage("جارٍ رفع الصورة $step من ${uris.size} عبر ImgBB API...")
+                    }
+                }
+                val res = ImgBBUploader.uploadUri(this, uri)
+                if (res.success) {
+                    val mainLink = res.directUrl.ifBlank { res.displayUrl }
+                    if (mainLink.isNotBlank()) {
+                        uploadedLinks.add(mainLink)
+                        ImgbbAlbumsStore.addItem(
+                            this,
+                            title = res.fileName.substringBeforeLast('.').ifBlank { "${albumTitle}_$step" },
+                            imageUrl = mainLink,
+                            albumId = targetAlbum?.id.orEmpty(),
+                            sourceUrl = sourceUrl.ifBlank { mainLink }
+                        )
+                    }
+                } else {
+                    failedMessages.add("صورة $step: ${res.errorMessage.ifBlank { "فشل الرفع" }}")
+                }
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    if (progressDialog.isShowing) progressDialog.dismiss()
+                    btnUploadImgBB.isEnabled = true
+                    btnUploadFolderImgbb.isEnabled = true
+                    showBatchUploadResult(albumTitle, uris.size, uploadedLinks, failedMessages)
+                }
+            }
+        }
+    }
+
+    private fun showBatchUploadResult(
+        albumTitle: String,
+        totalCount: Int,
+        uploadedLinks: List<String>,
+        failedMessages: List<String>
+    ) {
+        if (uploadedLinks.isNotEmpty()) {
+            val allText = uploadedLinks.joinToString("\n")
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("ImgBB Batch URLs", allText))
+        }
+        val summary = buildString {
+            append("تم رفع ${uploadedLinks.size} من أصل $totalCount صورة في «$albumTitle».")
+            if (uploadedLinks.isNotEmpty()) {
+                append("\n\nتم نسخ الروابط المباشرة إلى الحافظة:\n")
+                append(uploadedLinks.take(5).joinToString("\n"))
+                if (uploadedLinks.size > 5) append("\n... (+${uploadedLinks.size - 5} رابط)")
+            }
+            if (failedMessages.isNotEmpty()) {
+                append("\n\nملاحظات الفشل:\n")
+                append(failedMessages.take(4).joinToString("\n"))
+            }
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (uploadedLinks.isNotEmpty()) "نتيجة الرفع إلى ImgBB" else "تعذر رفع الصور")
+            .setMessage(summary)
+            .setPositiveButton("حسنًا", null)
+        if (uploadedLinks.isNotEmpty()) {
+            val allText = uploadedLinks.joinToString("\n")
+            builder.setNeutralButton("مشاركة الروابط") { _, _ ->
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, allText)
+                }
+                startActivity(Intent.createChooser(shareIntent, "مشاركة روابط ImgBB"))
+            }
+        }
+        builder.show()
+    }
+
     private fun uploadToImgBB(uri: Uri) {
         if (!ImgBBUploader.isConfigured(this)) {
             configureImgBBKey { uploadToImgBB(uri) }
             return
         }
         btnUploadImgBB.isEnabled = false
+        btnUploadFolderImgbb.isEnabled = false
         val progressDialog = AlertDialog.Builder(this)
             .setTitle("رفع إلى ImgBB")
             .setMessage("جارٍ رفع الصورة...")
             .setCancelable(false)
             .create()
         progressDialog.show()
+        val active = folders.firstOrNull { it.id == selectedFolderId }
+        val targetAlbum = active?.let {
+            val shortTitle = ImgbbAlbumsStore.formatShortAlbumTitle(it.title)
+            val tagsDesc = ImgbbAlbumsStore.filterEnglishTagsCsv(it.tags, shortTitle, 18)
+            ImgbbAlbumsStore.findOrCreateAlbum(this, shortTitle, tagsDesc, "public", "", it.sourceUrl)
+        }
         uploadWorker.execute {
             val uploadResult = ImgBBUploader.uploadUri(this, uri)
+            if (uploadResult.success) {
+                val mainLink = uploadResult.directUrl.ifBlank { uploadResult.displayUrl }
+                if (mainLink.isNotBlank()) {
+                    ImgbbAlbumsStore.addItem(
+                        this,
+                        title = uploadResult.fileName.substringBeforeLast('.').ifBlank { "صورة" },
+                        imageUrl = mainLink,
+                        albumId = targetAlbum?.id.orEmpty(),
+                        sourceUrl = active?.sourceUrl.orEmpty().ifBlank { mainLink }
+                    )
+                }
+            }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     if (progressDialog.isShowing) progressDialog.dismiss()
                     btnUploadImgBB.isEnabled = true
+                    btnUploadFolderImgbb.isEnabled = true
                     if (uploadResult.success) {
                         showUploadResult(uploadResult)
                     } else {

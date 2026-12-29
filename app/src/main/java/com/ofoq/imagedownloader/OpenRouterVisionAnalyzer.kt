@@ -3,6 +3,7 @@ package com.ofoq.imagedownloader
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -38,7 +39,13 @@ data class OpenRouterTagResult(
 
 object OpenRouterVisionAnalyzer {
     private const val ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
-    private const val MODEL = "openrouter/free"
+    const val DEFAULT_MODEL = "openrouter/free"
+    val PRESET_MODELS = listOf(
+        "openrouter/free",
+        "google/gemini-2.0-flash-exp:free",
+        "meta-llama/llama-3.2-11b-vision-instruct:free",
+        "qwen/qwen2.5-vl-72b-instruct:free"
+    )
     private const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
     private const val BATCH_SIZE = 3
     private const val PROMPT_VERSION = "ofoq-anime-tags-v2"
@@ -47,6 +54,73 @@ object OpenRouterVisionAnalyzer {
 
     fun isConfigured(context: Context): Boolean =
         OpenRouterKeyStore.get(context).isNotBlank()
+
+    fun testConnection(context: Context): Pair<Boolean, String> {
+        val apiKey = OpenRouterKeyStore.get(context)
+        if (apiKey.isBlank()) {
+            return Pair(false, "أضف مفتاح OpenRouter أولاً قبل اختبار الاتصال.")
+        }
+        val activeModel = OpenRouterKeyStore.getModel(context)
+        return try {
+            val body = JSONObject()
+                .put("model", activeModel)
+                .put("max_tokens", 16)
+                .put(
+                    "messages",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("content", "Reply with OK only.")
+                    )
+                )
+            val response = postJson(apiKey, body)
+            val resolved = response.optString("model").ifBlank { activeModel }
+            val reply = response.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                .orEmpty()
+                .trim()
+            if (reply.isBlank() && response.optJSONArray("choices") == null) {
+                Pair(false, "استجاب الخادم دون مخرجات صالحة من النموذج ($resolved).")
+            } else {
+                Pair(true, "الاتصال ناجح ✓\nالنموذج المستخدم: $resolved")
+            }
+        } catch (e: Exception) {
+            Pair(false, e.message?.take(220) ?: "تعذر الاتصال بخادم OpenRouter")
+        }
+    }
+
+    fun analyzeUris(
+        context: Context,
+        imageUris: List<Uri>,
+        sourceTitle: String = "",
+        pixivTags: List<String> = emptyList(),
+        onProgress: (finished: Int, total: Int) -> Unit
+    ): OpenRouterTagResult {
+        val apiKey = OpenRouterKeyStore.get(context)
+        if (apiKey.isBlank()) {
+            return OpenRouterTagResult(emptyList(), 0, imageUris.size, "أضف مفتاح OpenRouter من الإعدادات أولاً")
+        }
+        val distinctUris = imageUris.distinct()
+        if (distinctUris.isEmpty()) {
+            return OpenRouterTagResult(emptyList(), 0, 0, "لا توجد صور محلية صالحة للتحليل")
+        }
+        val sources = distinctUris.map { uri ->
+            uri.toString() to {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }
+        }
+        return analyzeByteSources(
+            context = context,
+            apiKey = apiKey,
+            sources = sources,
+            sourcePageUrl = "",
+            sourceTitle = sourceTitle,
+            pixivTags = pixivTags,
+            onProgress = onProgress
+        )
+    }
 
     fun analyze(
         context: Context,
@@ -68,6 +142,30 @@ object OpenRouterVisionAnalyzer {
             return OpenRouterTagResult(emptyList(), 0, 0, "لا توجد صور صالحة للتحليل")
         }
 
+        val sources = urls.map { url ->
+            url to { ImageNetworkHelper.fetchBytes(url, sourcePageUrl)?.first }
+        }
+        return analyzeByteSources(
+            context = context,
+            apiKey = apiKey,
+            sources = sources,
+            sourcePageUrl = sourcePageUrl,
+            sourceTitle = sourceTitle,
+            pixivTags = pixivTags,
+            onProgress = onProgress
+        )
+    }
+
+    private fun analyzeByteSources(
+        context: Context,
+        apiKey: String,
+        sources: List<Pair<String, () -> ByteArray?>>,
+        sourcePageUrl: String,
+        sourceTitle: String,
+        pixivTags: List<String>,
+        onProgress: (finished: Int, total: Int) -> Unit
+    ): OpenRouterTagResult {
+        val activeModel = OpenRouterKeyStore.getModel(context)
         val collectTrainingData = TrainingDatasetStore.isCollectionEnabled(context)
         val allTags = linkedSetOf<String>()
         val allAnalyses = mutableListOf<OpenRouterImageAnalysis>()
@@ -77,16 +175,16 @@ object OpenRouterVisionAnalyzer {
         var savedSamples = 0
         var lastErrorMessage: String? = null
 
-        urls.chunked(BATCH_SIZE).forEachIndexed { batchIndex, batch ->
+        sources.chunked(BATCH_SIZE).forEachIndexed { batchIndex, batch ->
             val prepared = mutableListOf<PreparedImage>()
             var successfulInBatch = 0
             try {
                 val content = JSONArray()
                 content.put(JSONObject().put("type", "text").put("text", buildPrompt(batch.size)))
 
-                batch.forEach { imageUrl ->
-                    val bytes = ImageNetworkHelper.fetchBytes(imageUrl, sourcePageUrl)?.first
-                        ?: throw IllegalStateException("تعذر تنزيل إحدى الصور")
+                batch.forEach { (_, loader) ->
+                    val bytes = loader()
+                        ?: throw IllegalStateException("تعذر قراءة أو تنزيل إحدى الصور")
                     if (bytes.isEmpty() || bytes.size > MAX_IMAGE_BYTES) {
                         throw IllegalStateException("حجم الصورة أكبر من الحد المسموح")
                     }
@@ -117,7 +215,7 @@ object OpenRouterVisionAnalyzer {
                 }
 
                 val requestBody = JSONObject()
-                    .put("model", MODEL)
+                    .put("model", activeModel)
                     .put("temperature", 0.1)
                     .put("max_tokens", 2200)
                     .put("response_format", JSONObject().put("type", "json_object"))
@@ -131,7 +229,7 @@ object OpenRouterVisionAnalyzer {
                     )
 
                 val response = postJson(apiKey, requestBody)
-                val modelUsed = response.optString("model").ifBlank { MODEL }
+                val modelUsed = response.optString("model").ifBlank { activeModel }
                 selectedModels.add(modelUsed)
 
                 val choices = response.optJSONArray("choices")
@@ -160,7 +258,7 @@ object OpenRouterVisionAnalyzer {
                                 val saved = TrainingDatasetStore.saveSampleFromPreparedFile(
                                     context = context,
                                     preparedImage = tempImage,
-                                    sourceImageUrl = batch[imageIndex],
+                                    sourceImageUrl = batch[imageIndex].first,
                                     sourcePageUrl = sourcePageUrl,
                                     artworkTitle = sourceTitle,
                                     teacherModel = modelUsed,
@@ -189,14 +287,14 @@ object OpenRouterVisionAnalyzer {
                 lastErrorMessage = e.message?.take(240) ?: "حدث خطأ غير معروف أثناء تحليل الصور"
             } finally {
                 prepared.forEach { it.tempFile?.delete() }
-                onProgress(minOf((batchIndex + 1) * BATCH_SIZE, urls.size), urls.size)
+                onProgress(minOf((batchIndex + 1) * BATCH_SIZE, sources.size), sources.size)
             }
         }
 
         return OpenRouterTagResult(
             tags = allTags.take(40),
             analyzedImages = analyzed,
-            failedImages = failed.coerceAtMost(urls.size),
+            failedImages = failed.coerceAtMost(sources.size),
             errorMessage = when {
                 analyzed == 0 -> lastErrorMessage ?: "لم ينجح أي طلب. تحقق من المفتاح والاتصال والحد المجاني."
                 failed > 0 -> "تم تحليل $analyzed صورة وفشل تحليل $failed صورة. آخر خطأ: " +
@@ -397,6 +495,22 @@ object OpenRouterKeyStore {
     private const val PREFS = "ofoq_openrouter_secure"
     private const val KEY_NAME = "ofoq_openrouter_aes_key"
     private const val VALUE_NAME = "api_key_ciphertext"
+    private const val MODEL_NAME = "vision_model_id"
+
+    fun getModel(context: Context): String {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(MODEL_NAME, OpenRouterVisionAnalyzer.DEFAULT_MODEL)
+            ?.trim()
+            .orEmpty()
+        return raw.ifBlank { OpenRouterVisionAnalyzer.DEFAULT_MODEL }.take(120)
+    }
+
+    fun saveModel(context: Context, modelId: String) {
+        val clean = modelId.trim().replace(Regex("\\s+"), "").take(120)
+            .ifBlank { OpenRouterVisionAnalyzer.DEFAULT_MODEL }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(MODEL_NAME, clean).apply()
+    }
 
     fun save(context: Context, value: String) {
         val key = getOrCreateKey()

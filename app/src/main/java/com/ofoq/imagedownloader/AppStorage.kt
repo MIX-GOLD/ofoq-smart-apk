@@ -10,9 +10,11 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.LruCache
 import android.webkit.CookieManager
 import android.webkit.URLUtil
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -1158,6 +1160,28 @@ object ImgbbAlbumsStore {
         saveItems(context, nextItems)
     }
 
+    private fun escapeHtmlAttr(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("\"", "&quot;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+
+    fun formatAlbumLinks(albumTitle: String, items: List<ImgbbItemRecord>, format: String): String {
+        if (items.isEmpty()) return ""
+        return items.joinToString("\n") { item ->
+            val direct = item.imageUrl
+            val label = item.title.ifBlank { albumTitle.ifBlank { "OfoqSmart Image" } }
+            val safeLabel = label.replace("[", "(").replace("]", ")")
+            when (format) {
+                "viewer" -> item.sourceUrl.takeIf { it.contains("ibb.co/") } ?: direct
+                "html" -> "<img src=\"${escapeHtmlAttr(direct)}\" alt=\"${escapeHtmlAttr(label)}\" />"
+                "bbcode" -> "[img]$direct[/img]"
+                "markdown" -> "![$safeLabel]($direct)"
+                else -> direct
+            }
+        }
+    }
+
     fun getItems(context: Context, albumId: String? = null): MutableList<ImgbbItemRecord> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_ITEMS, "[]") ?: "[]"
@@ -1995,5 +2019,103 @@ object ImageNetworkHelper {
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun saveLocalFolderZipToDownloads(
+        context: Context,
+        uris: List<Uri>,
+        folderTitle: String,
+        safeDirName: String,
+        tags: List<String>,
+        sourceUrl: String
+    ): Pair<String, Uri?>? {
+        if (uris.isEmpty()) return null
+        val baos = ByteArrayOutputStream()
+        var added = 0
+        ZipOutputStream(baos).use { zos ->
+            uris.forEachIndexed { idx, uri ->
+                val rawBytes = try {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } catch (_: Exception) {
+                    null
+                } ?: return@forEachIndexed
+                if (rawBytes.isEmpty()) return@forEachIndexed
+                val rawName = queryDisplayName(context, uri).ifBlank { "image_${idx + 1}.jpg" }
+                val cleanEntry = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                zos.putNextEntry(ZipEntry("${idx + 1}_$cleanEntry"))
+                zos.write(rawBytes)
+                zos.closeEntry()
+                added++
+            }
+            if (added > 0 && tags.isNotEmpty()) {
+                val safeSlug = sanitizeDownloadFolder(safeDirName).ifBlank { "ofoq_folder" }
+                val sidecarText = buildString {
+                    appendLine("Title: $folderTitle")
+                    if (sourceUrl.isNotBlank()) appendLine("Source: $sourceUrl")
+                    appendLine("Tags (${tags.size}):")
+                    appendLine(tags.joinToString(" ") { "#${it.trim().removePrefix("#")}" })
+                }
+                zos.putNextEntry(ZipEntry("${safeSlug}_tags.txt"))
+                zos.write(sidecarText.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+        }
+        if (added == 0) return null
+        val cleanSlug = sanitizeDownloadFolder(safeDirName).ifBlank { "OfoqFolder" }
+        val zipName = "${cleanSlug}_${System.currentTimeMillis()}.zip"
+        val cleanFolder = if (cleanSlug == OFOQ_IMAGES_FOLDER) OFOQ_IMAGES_FOLDER else "$OFOQ_IMAGES_FOLDER/$cleanSlug"
+        val zipBytes = baos.toByteArray()
+        var savedUri: Uri? = null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, zipName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, expectedDownloadsRelativePath(cleanFolder))
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            try {
+                resolver.openOutputStream(uri)?.use { it.write(zipBytes) }
+                    ?: throw IllegalStateException("تعذر حفظ ملف ZIP")
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                savedUri = uri
+            } catch (_: Exception) {
+                try { resolver.delete(uri, null, null) } catch (_: Exception) { }
+                return null
+            }
+        } else {
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                cleanFolder
+            )
+            if (!dir.exists() && !dir.mkdirs()) return null
+            val outFile = File(dir, zipName)
+            FileOutputStream(outFile).use { it.write(zipBytes) }
+            savedUri = try {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            } catch (_: Exception) {
+                Uri.fromFile(outFile)
+            }
+        }
+
+        DownloadHistoryStore.addRecord(context, zipName, sourceUrl, sourceUrl, "ZIP ($added)")
+        return Pair(zipName, savedUri)
+    }
+
+    private fun queryDisplayName(context: Context, uri: Uri): String {
+        if ("content".equals(uri.scheme, ignoreCase = true)) {
+            try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) return c.getString(idx).orEmpty()
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.trim().orEmpty()
     }
 }

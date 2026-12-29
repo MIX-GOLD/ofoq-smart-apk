@@ -26,6 +26,10 @@ import java.security.MessageDigest
 
 class SettingsActivity : AppCompatActivity() {
 
+    private lateinit var tvOpenRouterStatus: TextView
+    private lateinit var btnOpenRouterApiKey: Button
+    private lateinit var btnOpenRouterModel: Button
+    private lateinit var btnOpenRouterTest: Button
     private lateinit var btnPrefGoogle: Button
     private lateinit var btnPrefImages: Button
     private lateinit var btnPrefPixiv: Button
@@ -40,9 +44,21 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.btnSettingsBack).setOnClickListener { finish() }
 
-        findViewById<Button>(R.id.btnOpenRouterApiKey).setOnClickListener {
+        tvOpenRouterStatus = findViewById(R.id.tvOpenRouterStatus)
+        btnOpenRouterApiKey = findViewById(R.id.btnOpenRouterApiKey)
+        btnOpenRouterModel = findViewById(R.id.btnOpenRouterModel)
+        btnOpenRouterTest = findViewById(R.id.btnOpenRouterTest)
+
+        btnOpenRouterApiKey.setOnClickListener {
             showOpenRouterKeyDialog()
         }
+        btnOpenRouterModel.setOnClickListener {
+            showOpenRouterModelDialog()
+        }
+        btnOpenRouterTest.setOnClickListener {
+            runOpenRouterConnectionTest()
+        }
+        refreshOpenRouterCard()
 
         findViewById<Button>(R.id.btnKeyboardSetup).setOnClickListener {
             startActivity(Intent(this, KeyboardSetupActivity::class.java))
@@ -152,6 +168,24 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshOpenRouterCard() {
+        val configured = OpenRouterVisionAnalyzer.isConfigured(this)
+        val activeModel = OpenRouterKeyStore.getModel(this)
+        tvOpenRouterStatus.text = if (configured) {
+            "الحالة: مفتاح OpenRouter مفعّل ✓ · النموذج: $activeModel"
+        } else {
+            "الحالة: غير مفعّل (يعمل التحليل المحلي فقط) · النموذج: $activeModel"
+        }
+        tvOpenRouterStatus.setTextColor(
+            Color.parseColor(if (configured) "#6EE7B7" else "#93C5FD")
+        )
+        btnOpenRouterApiKey.text = if (configured) {
+            "تعديل أو حذف مفتاح OpenRouter"
+        } else {
+            "إعداد مفتاح OpenRouter"
+        }
+    }
+
     private fun showOpenRouterKeyDialog() {
         val input = EditText(this).apply {
             hint = "sk-or-v1-..."
@@ -167,7 +201,7 @@ class SettingsActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
             addView(TextView(this@SettingsActivity).apply {
-                text = "المفتاح يُحفظ مشفرًا على هذا الجهاز فقط."
+                text = "المفتاح يُحفظ مشفراً على هذا الجهاز فقط (AES-GCM)."
                 setTextColor(Color.LTGRAY)
                 textSize = 12f
                 setPadding(0, 12, 0, 0)
@@ -180,17 +214,82 @@ class SettingsActivity : AppCompatActivity() {
                 val key = input.text.toString().trim()
                 if (key.startsWith("sk-or-") && key.length > 20) {
                     OpenRouterKeyStore.save(this, key)
+                    refreshOpenRouterCard()
                     Toast.makeText(this, "تم حفظ المفتاح بشكل مشفر", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, "المفتاح غير مكتمل", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "المفتاح غير مكتمل (يبدأ عادةً بـ sk-or-)", Toast.LENGTH_LONG).show()
                 }
             }
             .setNeutralButton("حذف المفتاح") { _, _ ->
                 OpenRouterKeyStore.clear(this)
+                refreshOpenRouterCard()
                 Toast.makeText(this, "تم حذف المفتاح من هذا الهاتف", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إلغاء", null)
             .show()
+    }
+
+    private fun showOpenRouterModelDialog() {
+        val presets = OpenRouterVisionAnalyzer.PRESET_MODELS
+        val current = OpenRouterKeyStore.getModel(this)
+        val options = presets.map { model ->
+            if (model == current) "$model ✓" else model
+        }.toMutableList().apply {
+            add("إدخال معرف نموذج مخصص...")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("اختر نموذج OpenRouter للرؤية")
+            .setItems(options.toTypedArray()) { _, which ->
+                if (which < presets.size) {
+                    OpenRouterKeyStore.saveModel(this, presets[which])
+                    refreshOpenRouterCard()
+                    Toast.makeText(this, "تم اعتماد النموذج: ${presets[which]}", Toast.LENGTH_SHORT).show()
+                } else {
+                    val etCustom = EditText(this).apply {
+                        hint = "مثال: google/gemini-2.0-flash-exp:free"
+                        setText(current)
+                        setSelection(text.length)
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("معرف نموذج OpenRouter المخصص")
+                        .setView(etCustom)
+                        .setPositiveButton("حفظ") { _, _ ->
+                            val custom = etCustom.text.toString().trim()
+                            if (custom.isNotEmpty()) {
+                                OpenRouterKeyStore.saveModel(this, custom)
+                                refreshOpenRouterCard()
+                                Toast.makeText(this, "تم حفظ النموذج: $custom", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .setNegativeButton("إلغاء", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun runOpenRouterConnectionTest() {
+        if (!OpenRouterVisionAnalyzer.isConfigured(this)) {
+            Toast.makeText(this, "أضف مفتاح OpenRouter أولاً", Toast.LENGTH_SHORT).show()
+            showOpenRouterKeyDialog()
+            return
+        }
+        btnOpenRouterTest.isEnabled = false
+        btnOpenRouterTest.text = "جاري الفحص..."
+        Thread {
+            val (ok, msg) = OpenRouterVisionAnalyzer.testConnection(this)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                btnOpenRouterTest.isEnabled = true
+                btnOpenRouterTest.text = "اختبار الاتصال"
+                AlertDialog.Builder(this)
+                    .setTitle(if (ok) "اتصال OpenRouter جاهز" else "تعذر الاتصال بـ OpenRouter")
+                    .setMessage(msg)
+                    .setPositiveButton("حسنًا", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun refreshModeButtons() {
@@ -270,6 +369,9 @@ class SettingsActivity : AppCompatActivity() {
             put("preferFullRes", AppSettingsStore.isPreferFullRes(this@SettingsActivity))
             put("filterMin200", AppSettingsStore.isFilterMin200(this@SettingsActivity))
             put("aiAutoCleanEnabled", AppSettingsStore.isAiAutoCleanEnabled(this@SettingsActivity))
+            put("aiAutoFolderEnabled", AppSettingsStore.isAiAutoFolderEnabled(this@SettingsActivity))
+            put("aiAutoImgbbEnabled", AppSettingsStore.isAiAutoImgbbEnabled(this@SettingsActivity))
+            put("openRouterModel", OpenRouterKeyStore.getModel(this@SettingsActivity))
             put("aiPageDirection", AppSettingsStore.getAiPageDirection(this@SettingsActivity))
             put("aiDeleteSpeed", AppSettingsStore.getAiDeleteSpeed(this@SettingsActivity))
             put("aiPageSpeed", AppSettingsStore.getAiPageSpeed(this@SettingsActivity))
@@ -347,6 +449,16 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 if (backup.has("aiAutoCleanEnabled")) {
                     AppSettingsStore.setAiAutoCleanEnabled(this, backup.optBoolean("aiAutoCleanEnabled"))
+                }
+                if (backup.has("aiAutoFolderEnabled")) {
+                    AppSettingsStore.setAiAutoFolderEnabled(this, backup.optBoolean("aiAutoFolderEnabled"))
+                }
+                if (backup.has("aiAutoImgbbEnabled")) {
+                    AppSettingsStore.setAiAutoImgbbEnabled(this, backup.optBoolean("aiAutoImgbbEnabled"))
+                }
+                val restoredModel = backup.optString("openRouterModel").trim()
+                if (restoredModel.isNotEmpty()) {
+                    OpenRouterKeyStore.saveModel(this, restoredModel)
                 }
                 if (backup.has("aiPageDirection")) {
                     AppSettingsStore.setAiPageDirection(this, backup.optString("aiPageDirection"))
