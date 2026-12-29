@@ -1,5 +1,5 @@
 name: Build OfoqSmart APK
-run-name: Build OfoqSmart v3.0.3
+run-name: Build OfoqSmart v3.0.4
 
 on:
   push:
@@ -55,10 +55,6 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Set automatic app version from build number
-        shell: bash
-        run: |
-          set -euo pipefail
       - name: Decode and validate permanent signing keystore
         shell: bash
         env:
@@ -154,7 +150,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfoqSmart-APK-v3.0.3
+          name: OfoqSmart-APK-v3.0.4
           if-no-files-found: error
           path: |
             app/build/outputs/apk/debug/OfoqSmart-v*.apk
