@@ -1,5 +1,5 @@
 name: Build OfoqSmart APK
-run-name: Build OfoqSmart v3.0.5
+run-name: Build OfoqSmart v3.0.6
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -138,6 +138,8 @@ jobs:
           cp "$APK_SRC" "$APK_VER"
           APK_SIZE=$(du -h "$APK_VER" | awk '{print $1}')
           APK_SHA=$(sha256sum "$APK_VER" | awk '{print $1}')
+          echo "OFOQ_RELEASE_TAG=v$APK_VERSION_NAME" >> "$GITHUB_ENV"
+          echo "OFOQ_APK_PATH=$APK_VER" >> "$GITHUB_ENV"
           {
             echo "### OfoqSmart APK Build Succeeded"
             printf -- '- **File:** `%s` (%s)\n' "$(basename "$APK_VER")" "$APK_SIZE"
@@ -147,13 +149,14 @@ jobs:
             printf -- '- **APK SHA-256:** `%s`\n' "$APK_SHA"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: OfoqSmart-APK-v3.0.5
-          if-no-files-found: error
-          path: |
-            app/build/outputs/apk/debug/OfoqSmart-v*.apk
+      - name: Publish direct APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$OFOQ_RELEASE_TAG" "$OFOQ_APK_PATH"             --title "OfoqSmart $OFOQ_RELEASE_TAG"             --notes "Direct APK download for OfoqSmart. Package: com.ofoq.imagedownloader. Signed with the permanent OfoqSmart key."
+          echo "- **Direct APK download:** https://github.com/${GITHUB_REPOSITORY}/releases/download/${OFOQ_RELEASE_TAG}/$(basename "$OFOQ_APK_PATH")" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report build failure summary
         if: failure()
