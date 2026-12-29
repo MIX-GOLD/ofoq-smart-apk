@@ -106,6 +106,12 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var btnImgbbBatchCancel: Button
     private lateinit var btnAiAutoToggle: TextView
     private lateinit var tvBrowserOfflineBanner: TextView
+    private lateinit var llBrowserAiCursorWrap: View
+    private lateinit var viewBrowserAiReticle: View
+    private lateinit var viewBrowserAiCursor: ImageView
+    private lateinit var tvBrowserAiCursorLabel: TextView
+    private val browserCursorHandler = Handler(Looper.getMainLooper())
+    private var isCursorPreviewRunning = false
     private var browserConnectivityManager: ConnectivityManager? = null
     private var browserNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private val browserAiFabAnimators = mutableListOf<ObjectAnimator>()
@@ -390,6 +396,36 @@ class BrowserActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun onAiCursorTarget(nx: Float, ny: Float, label: String, clicking: Boolean) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                isCursorPreviewRunning = false
+                if (!AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity) &&
+                    !AppSettingsStore.isAiAutoFolderEnabled(this@BrowserActivity) &&
+                    !AppSessionData.aiAutoTaskRunning &&
+                    !AppSessionData.browserAiAutoActive
+                ) {
+                    hideBrowserAiCursor()
+                    return@runOnUiThread
+                }
+                moveBrowserAiCursorTo(
+                    nx.coerceIn(0.05f, 0.95f),
+                    ny.coerceIn(0.05f, 0.95f),
+                    label.ifBlank { "AI Auto" },
+                    clicking
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun onAiCursorHide() {
+            runOnUiThread {
+                isCursorPreviewRunning = false
+                hideBrowserAiCursor()
+            }
+        }
+
+        @JavascriptInterface
         fun onAiTimerTick(phase: String, remainingMs: Int, totalMs: Int) {
             runOnUiThread {
                 aiPollHandler.removeCallbacks(aiCountdownRunnable)
@@ -398,6 +434,9 @@ class BrowserActivity : AppCompatActivity() {
                     aiTimerTotalMs = 0
                     aiTimerEndMs = 0L
                     updateAiCountdownUi("idle", 0, 0)
+                    if (!isCursorPreviewRunning) {
+                        hideBrowserAiCursor()
+                    }
                     return@runOnUiThread
                 }
                 aiTimerPhase = phase
@@ -465,6 +504,11 @@ class BrowserActivity : AppCompatActivity() {
                         AppSessionData.pendingPixivAnalyzedTitle = ""
                         AppSessionData.pendingPixivAnalyzedTags = emptyList()
 
+                        moveBrowserAiCursorTo(0.20f, 0.88f, "نقر · فتح المعرض وتحديد الصور", true)
+                        browserCursorHandler.postDelayed({
+                            if (!isCursorPreviewRunning) hideBrowserAiCursor()
+                        }, 850L)
+
                         Toast.makeText(
                             this@BrowserActivity,
                             "تم استخراج بيانات Pixiv — جاري فتح المعرض لفحص مجموعة الصور...",
@@ -475,6 +519,7 @@ class BrowserActivity : AppCompatActivity() {
                             autoSelectAndOpenOptions = true
                         )
                     } else {
+                        hideBrowserAiCursor()
                         showAutoTypingPixivFolderDialog(
                             extractedTitle = resolvedTitle,
                             tags = uniqueTags,
@@ -705,9 +750,19 @@ class BrowserActivity : AppCompatActivity() {
             runOnUiThread {
                 val safeTotal = total.coerceAtLeast(1)
                 refreshImgbbBatchBar(done.coerceIn(0, safeTotal), safeTotal, statusText, true)
-                if (!finished) return@runOnUiThread
+                if (!finished) {
+                    isCursorPreviewRunning = false
+                    moveBrowserAiCursorTo(
+                        0.50f,
+                        0.18f,
+                        "رفع ImgBB · $done / $safeTotal",
+                        false
+                    )
+                    return@runOnUiThread
+                }
 
                 if (done < total) {
+                    hideBrowserAiCursor()
                     val message = "توقف الرفع عند $done من $total صورة. لم ننشئ الألبوم ولم نضغط أي أزرار إضافية حتى لا تختلط الصور القديمة بالجديدة."
                     AppSessionData.resetPendingImgbbAutomation()
                     refreshImgbbBatchBar(done, total, message, true)
@@ -1752,6 +1807,10 @@ class BrowserActivity : AppCompatActivity() {
         pbImgbbBatch = findViewById(R.id.pbImgbbBatch)
         btnImgbbBatchCancel = findViewById(R.id.btnImgbbBatchCancel)
         tvBrowserOfflineBanner = findViewById(R.id.tvBrowserOfflineBanner)
+        llBrowserAiCursorWrap = findViewById(R.id.llBrowserAiCursorWrap)
+        viewBrowserAiReticle = findViewById(R.id.viewBrowserAiReticle)
+        viewBrowserAiCursor = findViewById(R.id.viewBrowserAiCursor)
+        tvBrowserAiCursorLabel = findViewById(R.id.tvBrowserAiCursorLabel)
         setupBrowserConnectivityMonitor()
 
         btnImgbbBatchCancel.setOnClickListener {
@@ -2397,6 +2456,7 @@ class BrowserActivity : AppCompatActivity() {
     override fun onDestroy() {
         aiPollHandler.removeCallbacksAndMessages(null)
         autoTypeHandler.removeCallbacksAndMessages(null)
+        browserCursorHandler.removeCallbacksAndMessages(null)
         browserAiFabAnimators.forEach { it.cancel() }
         browserAiFabAnimators.clear()
         AppSessionData.browserAiAutoActive = false
@@ -2438,6 +2498,75 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
+    private fun hideBrowserAiCursor() {
+        isCursorPreviewRunning = false
+        browserCursorHandler.removeCallbacksAndMessages(null)
+        if (::llBrowserAiCursorWrap.isInitialized) {
+            llBrowserAiCursorWrap.animate().cancel()
+            llBrowserAiCursorWrap.visibility = View.GONE
+        }
+    }
+
+    private fun moveBrowserAiCursorTo(nx: Float, ny: Float, label: String, clicking: Boolean = false) {
+        if (!::llBrowserAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
+        val parent = llBrowserAiCursorWrap.parent as? View ?: return
+        val pw = parent.width.coerceAtLeast(1).toFloat()
+        val ph = parent.height.coerceAtLeast(1).toFloat()
+        val cw = llBrowserAiCursorWrap.width.takeIf { it > 0 }?.toFloat() ?: (160f * resources.displayMetrics.density)
+        val ch = llBrowserAiCursorWrap.height.takeIf { it > 0 }?.toFloat() ?: (48f * resources.displayMetrics.density)
+        val tx = (pw * nx).coerceIn(8f, (pw - cw - 8f).coerceAtLeast(8f))
+        val ty = (ph * ny).coerceIn(8f, (ph - ch - 8f).coerceAtLeast(8f))
+
+        tvBrowserAiCursorLabel.text = label
+        viewBrowserAiCursor.setImageResource(
+            if (clicking) R.drawable.ic_smart_cursor_active else R.drawable.ic_smart_cursor
+        )
+        viewBrowserAiReticle.setBackgroundResource(
+            if (clicking) R.drawable.bg_smart_reticle_active else R.drawable.bg_smart_reticle
+        )
+        viewBrowserAiCursor.animate()
+            .scaleX(if (clicking) 0.88f else 1.0f)
+            .scaleY(if (clicking) 0.88f else 1.0f)
+            .setDuration(110L)
+            .start()
+
+        if (llBrowserAiCursorWrap.visibility != View.VISIBLE) {
+            llBrowserAiCursorWrap.x = tx
+            llBrowserAiCursorWrap.y = ty
+            llBrowserAiCursorWrap.alpha = 0f
+            llBrowserAiCursorWrap.visibility = View.VISIBLE
+            llBrowserAiCursorWrap.animate().alpha(1f).setDuration(160L).start()
+        } else {
+            llBrowserAiCursorWrap.animate()
+                .x(tx)
+                .y(ty)
+                .setDuration(420L)
+                .start()
+        }
+    }
+
+    private fun runSmartCursorPreviewTour() {
+        browserCursorHandler.removeCallbacksAndMessages(null)
+        isCursorPreviewRunning = true
+        Toast.makeText(this, "جاري معاينة حركة الماوس الذكي...", Toast.LENGTH_SHORT).show()
+        moveBrowserAiCursorTo(0.18f, 0.22f, "توجيه · فحص عناصر الصفحة", false)
+        browserCursorHandler.postDelayed({
+            moveBrowserAiCursorTo(0.55f, 0.48f, "اختيار · تحليل الصور والمنشور", false)
+        }, 700L)
+        browserCursorHandler.postDelayed({
+            moveBrowserAiCursorTo(0.55f, 0.48f, "نقر · فتح هدف التحديد", true)
+        }, 1250L)
+        browserCursorHandler.postDelayed({
+            moveBrowserAiCursorTo(0.58f, 0.86f, "توجيه · زر AI AUTO الذكي", false)
+        }, 1900L)
+        browserCursorHandler.postDelayed({
+            moveBrowserAiCursorTo(0.58f, 0.86f, "نقر · جاهز للعمل التلقائي", true)
+        }, 2500L)
+        browserCursorHandler.postDelayed({
+            hideBrowserAiCursor()
+        }, 3400L)
+    }
+
     private fun toggleAiAutoClean() {
         val next = !AppSettingsStore.isAiAutoCleanEnabled(this)
         AppSettingsStore.setAiAutoCleanEnabled(this, next)
@@ -2447,6 +2576,7 @@ class BrowserActivity : AppCompatActivity() {
             aiTimerTotalMs = 0
             aiPollHandler.removeCallbacks(aiCountdownRunnable)
             updateAiCountdownUi("idle", 0, 0)
+            hideBrowserAiCursor()
         }
         refreshAiAutoUi()
         if (next) {
@@ -2466,6 +2596,7 @@ class BrowserActivity : AppCompatActivity() {
         } else {
             aiPollHandler.removeCallbacks(aiPollRunnable)
             cancelPendingAiCleanerAfterLoad()
+            hideBrowserAiCursor()
             webView.evaluateJavascript(
                 "window.__ofoqAiAutoEnabled = false; window.__ofoqAiRunning = false; window.__ofoqAiAwaitingPageLoad = false; if (window.__ofoqAiTimer) { clearTimeout(window.__ofoqAiTimer); window.__ofoqAiTimer = null; } if (window.__ofoqAiPageTimer) { clearTimeout(window.__ofoqAiPageTimer); window.__ofoqAiPageTimer = null; }",
                 null
@@ -2549,6 +2680,7 @@ class BrowserActivity : AppCompatActivity() {
         val btnAutoFolderToggle = dialog.findViewById<Button>(R.id.btnPopupAutoFolderToggle)
         val btnAutoImgbbToggle = dialog.findViewById<Button>(R.id.btnPopupAutoImgbbToggle)
         val btnOpenFiles = dialog.findViewById<Button>(R.id.btnPopupOpenFiles)
+        val btnPreviewCursor = dialog.findViewById<Button>(R.id.btnPopupPreviewCursor)
 
         val tvStatus = dialog.findViewById<TextView>(R.id.tvPopupAiStatus)
         val tvTimer = dialog.findViewById<TextView>(R.id.tvPopupAiTimer)
@@ -2714,6 +2846,10 @@ class BrowserActivity : AppCompatActivity() {
             dialog.dismiss()
             startActivity(Intent(this, FilesActivity::class.java))
         }
+        btnPreviewCursor.setOnClickListener {
+            dialog.dismiss()
+            runSmartCursorPreviewTour()
+        }
 
         btnToggle.setOnClickListener {
             toggleAiAutoClean()
@@ -2867,6 +3003,7 @@ class BrowserActivity : AppCompatActivity() {
         val shouldAdvance = AppSettingsStore.isAiAutoCleanEnabled(this) &&
             AppSettingsStore.getAiPageDirection(this) != "off" && returnUrl.isNotBlank()
         AppSessionData.resetPendingImgbbAutomation()
+        hideBrowserAiCursor()
         refreshImgbbBatchBar(done, total, completionText, true)
         Toast.makeText(this, completionText, Toast.LENGTH_LONG).show()
         autoTypeHandler.postDelayed({
@@ -4433,6 +4570,32 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
     }
   }
 
+  function notifyNativeCursor(el, label, clicking) {
+    try {
+      if (!window.OfoqBridge || typeof window.OfoqBridge.onAiCursorTarget !== 'function') return;
+      var vw = Math.max(1, window.innerWidth || 360);
+      var vh = Math.max(1, window.innerHeight || 640);
+      var nx = 0.5;
+      var ny = 0.45;
+      if (el && el.getBoundingClientRect) {
+        var r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          nx = (r.left + r.width / 2) / vw;
+          ny = (r.top + r.height / 2) / vh;
+        }
+      }
+      window.OfoqBridge.onAiCursorTarget(nx, ny, label || 'AI Auto', !!clicking);
+    } catch (e) {}
+  }
+
+  function hideNativeCursor() {
+    try {
+      if (window.OfoqBridge && typeof window.OfoqBridge.onAiCursorHide === 'function') {
+        window.OfoqBridge.onAiCursorHide();
+      }
+    } catch (e) {}
+  }
+
   function norm(s) {
     return (s || '').replace(/\s+/g, ' ').trim();
   }
@@ -5024,6 +5187,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
 
       if (bottomBtn && document.body.contains(bottomBtn)) {
         try {
+          notifyNativeCursor(bottomBtn, dir === 'prev' ? 'نقر · الصفحة السابقة' : 'نقر · الصفحة التالية', true);
           humanMoveAndTap(bottomBtn, function() {
             hideHumanCursor();
           });
@@ -5233,6 +5397,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
   function hideHumanCursor() {
     var cur = document.getElementById('__ofoq_human_cursor');
     if (cur) cur.style.opacity = '0';
+    hideNativeCursor();
   }
 
   function dispatchRealTap(el) {
@@ -5266,6 +5431,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
       if (typeof doneCb === 'function') doneCb();
       return;
     }
+    notifyNativeCursor(el, 'توجيه · الاقتراب من زر الإزالة', false);
     var cur = ensureHumanCursor();
     var rect = el.getBoundingClientRect();
     var tx = Math.round(rect.left + rect.width / 2);
@@ -5300,6 +5466,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
       if (step < steps) {
         setTimeout(tickMove, 24);
       } else {
+        notifyNativeCursor(el, 'نقر · إزالة القلب عن عمل محذوف', true);
         cur.style.transform = 'scale(0.75)';
         cur.style.background = 'rgba(16,185,129,0.95)';
         cur.style.boxShadow = '0 0 0 12px rgba(16,185,129,0.28)';
@@ -5439,6 +5606,14 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
       try {
         window.scrollTo({ top: Math.round(maxScroll * ratio), behavior: 'smooth' });
       } catch (e) {}
+      if (window.OfoqBridge && typeof window.OfoqBridge.onAiCursorTarget === 'function') {
+        window.OfoqBridge.onAiCursorTarget(
+          scanIdx % 2 === 0 ? 0.32 : 0.68,
+          Math.min(0.78, Math.max(0.22, ratio * 0.72 + 0.14)),
+          'فحص · البحث عن أعمال محذوفة',
+          false
+        );
+      }
       var remaining = Math.max(0, totalScanMs - scanIdx * stepDelay);
       notifyTimer('searching', remaining, totalScanMs);
       window.__ofoqAiTimer = setTimeout(performHumanSearchStep, stepDelay);
@@ -5574,6 +5749,8 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         lastAutoFolderUrl = url
         AppSessionData.aiAutoTaskRunning = true
         refreshAiAutoUi()
+        isCursorPreviewRunning = false
+        moveBrowserAiCursorTo(0.50f, 0.36f, "توجيه · استخراج بيانات منشور Pixiv", false)
         Toast.makeText(
             this,
             "AI Auto: جاري فتح معرض التحميل وفحص صور Pixiv...",

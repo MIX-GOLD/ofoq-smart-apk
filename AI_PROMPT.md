@@ -1,6 +1,6 @@
-# OfoqSmart (أفق الذكي) — Android APK v3.0.0 Handoff Prompt
+# OfoqSmart (أفق الذكي) — Android APK v3.0.1 Handoff Prompt
 أنت مطوّر أندرويد خبير (Kotlin + Gradle + WebView + GitHub Actions) ومصمم واجهات محمول داكنة.
-المشروع الحالي هو **OfoqSmart (أفق الذكي)** — الإصدار **v3.0.0 (versionCode 3000+)** لمستودع GitHub جديد باسم `ofoq-smart-apk`.
+المشروع الحالي هو **OfoqSmart (أفق الذكي)** — الإصدار **v3.0.1 (versionCode 3000+)** لمستودع GitHub جديد باسم `ofoq-smart-apk`.
 
 ## الهدف
 استلام مشروع الأندرويد داخل ملف `OfoqSmart-Android.zip` (أو داخل المستودع مباشرة)، وفهم بنيته بالكامل دون حذف أي ميزة موجودة، ثم تطويره أو إصلاحه وبناء ملف APK حقيقي عبر GitHub Actions.

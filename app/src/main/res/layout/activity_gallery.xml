@@ -262,7 +262,7 @@
             android:progressTint="#38BDF8" />
     </LinearLayout>
 
-    <!-- Live Manus-style AI Task Strip -->
+    <!-- Live Smart AI Task Strip -->
     <LinearLayout
         android:id="@+id/llGalleryAiTaskStrip"
         android:layout_width="match_parent"
@@ -294,7 +294,7 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Grid + Floating Bottom-Center Deep Scan Circular Ring + Manus AI Cursor -->
+    <!-- Grid + Floating Bottom-Center Deep Scan Circular Ring + Smart AI Cursor -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -307,14 +307,58 @@
             android:clipToPadding="false"
             android:padding="6dp" />
 
-        <ImageView
-            android:id="@+id/viewGalleryAiCursor"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:contentDescription="مؤشر AI Auto"
-            android:elevation="14dp"
-            android:src="@drawable/ic_manus_cursor"
-            android:visibility="gone" />
+        <LinearLayout
+            android:id="@+id/llGalleryAiCursorWrap"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:clickable="false"
+            android:elevation="24dp"
+            android:focusable="false"
+            android:gravity="top"
+            android:importantForAccessibility="noHideDescendants"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:clickable="false"
+                android:focusable="false">
+
+                <View
+                    android:id="@+id/viewGalleryAiReticle"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_smart_reticle" />
+
+                <ImageView
+                    android:id="@+id/viewGalleryAiCursor"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="مؤشر AI Auto"
+                    android:src="@drawable/ic_smart_cursor" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tvGalleryAiCursorLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/bg_smart_cursor_label"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:maxWidth="210dp"
+                android:paddingHorizontal="9dp"
+                android:paddingVertical="4dp"
+                android:text="اختيار · AI Auto"
+                android:textColor="#F4F4F5"
+                android:textDirection="rtl"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <FrameLayout
             android:id="@+id/deepScanOverlay"

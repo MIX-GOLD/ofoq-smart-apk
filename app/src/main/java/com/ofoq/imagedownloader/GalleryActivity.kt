@@ -124,7 +124,10 @@ class GalleryActivity : AppCompatActivity() {
     private lateinit var pbGalleryImgbb: ProgressBar
     private lateinit var llGalleryAiTaskStrip: View
     private lateinit var tvGalleryAiTaskText: TextView
+    private lateinit var llGalleryAiCursorWrap: View
+    private lateinit var viewGalleryAiReticle: View
     private lateinit var viewGalleryAiCursor: ImageView
+    private lateinit var tvGalleryAiCursorLabel: TextView
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -205,7 +208,10 @@ class GalleryActivity : AppCompatActivity() {
         pbGalleryImgbb = findViewById(R.id.pbGalleryImgbb)
         llGalleryAiTaskStrip = findViewById(R.id.llGalleryAiTaskStrip)
         tvGalleryAiTaskText = findViewById(R.id.tvGalleryAiTaskText)
+        llGalleryAiCursorWrap = findViewById(R.id.llGalleryAiCursorWrap)
+        viewGalleryAiReticle = findViewById(R.id.viewGalleryAiReticle)
         viewGalleryAiCursor = findViewById(R.id.viewGalleryAiCursor)
+        tvGalleryAiCursorLabel = findViewById(R.id.tvGalleryAiCursorLabel)
         setupGalleryConnectivityMonitor()
         refreshGalleryAiAutoButton()
         startGalleryAiFabAnimation()
@@ -356,24 +362,43 @@ class GalleryActivity : AppCompatActivity() {
 
     private fun hideAiTaskStrip() {
         if (::llGalleryAiTaskStrip.isInitialized) llGalleryAiTaskStrip.visibility = View.GONE
-        if (::viewGalleryAiCursor.isInitialized) viewGalleryAiCursor.visibility = View.GONE
+        if (::llGalleryAiCursorWrap.isInitialized) {
+            llGalleryAiCursorWrap.animate().cancel()
+            llGalleryAiCursorWrap.visibility = View.GONE
+        }
     }
 
-    private fun animateGalleryCursorTo(targetView: View) {
-        if (!::viewGalleryAiCursor.isInitialized || isFinishing || isDestroyed) return
-        val parent = viewGalleryAiCursor.parent as? View ?: return
+    private fun animateGalleryCursorTo(targetView: View, label: String = "اختيار · تحديد الصورة", clicking: Boolean = true) {
+        if (!::llGalleryAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
+        val parent = llGalleryAiCursorWrap.parent as? View ?: return
         val parentLoc = IntArray(2)
         val targetLoc = IntArray(2)
         parent.getLocationOnScreen(parentLoc)
         targetView.getLocationOnScreen(targetLoc)
-        val tx = (targetLoc[0] - parentLoc[0] + targetView.width / 2f).coerceIn(0f, (parent.width - viewGalleryAiCursor.width).coerceAtLeast(0).toFloat())
-        val ty = (targetLoc[1] - parentLoc[1] + targetView.height / 2f).coerceIn(0f, (parent.height - viewGalleryAiCursor.height).coerceAtLeast(0).toFloat())
-        if (viewGalleryAiCursor.visibility != View.VISIBLE) {
-            viewGalleryAiCursor.x = tx
-            viewGalleryAiCursor.y = ty
-            viewGalleryAiCursor.visibility = View.VISIBLE
+        val cw = llGalleryAiCursorWrap.width.takeIf { it > 0 }?.toFloat() ?: (160f * resources.displayMetrics.density)
+        val ch = llGalleryAiCursorWrap.height.takeIf { it > 0 }?.toFloat() ?: (48f * resources.displayMetrics.density)
+        val tx = (targetLoc[0] - parentLoc[0] + targetView.width / 2f - 17f * resources.displayMetrics.density)
+            .coerceIn(4f, (parent.width - cw - 4f).coerceAtLeast(4f))
+        val ty = (targetLoc[1] - parentLoc[1] + targetView.height / 2f - 17f * resources.displayMetrics.density)
+            .coerceIn(4f, (parent.height - ch - 4f).coerceAtLeast(4f))
+        tvGalleryAiCursorLabel.text = label
+        viewGalleryAiCursor.setImageResource(
+            if (clicking) R.drawable.ic_smart_cursor_active else R.drawable.ic_smart_cursor
+        )
+        viewGalleryAiReticle.setBackgroundResource(
+            if (clicking) R.drawable.bg_smart_reticle_active else R.drawable.bg_smart_reticle
+        )
+        viewGalleryAiCursor.animate()
+            .scaleX(if (clicking) 0.88f else 1.0f)
+            .scaleY(if (clicking) 0.88f else 1.0f)
+            .setDuration(110L)
+            .start()
+        if (llGalleryAiCursorWrap.visibility != View.VISIBLE) {
+            llGalleryAiCursorWrap.x = tx
+            llGalleryAiCursorWrap.y = ty
+            llGalleryAiCursorWrap.visibility = View.VISIBLE
         } else {
-            viewGalleryAiCursor.animate().x(tx).y(ty).setDuration(360L).start()
+            llGalleryAiCursorWrap.animate().x(tx).y(ty).setDuration(360L).start()
         }
     }
 
@@ -869,7 +894,7 @@ class GalleryActivity : AppCompatActivity() {
             if (currentPosition >= 0 && !selectedUrls.contains(imageUrl)) {
                 val holder = rvGallery.findViewHolderForAdapterPosition(currentPosition) as? GalleryViewHolder
                 if (holder != null && holder.boundUrl == imageUrl) {
-                    animateGalleryCursorTo(holder.btnCheck)
+                    animateGalleryCursorTo(holder.btnCheck, "اختيار · صورة رقم ${currentPosition + 1}", true)
                     holder.btnCheck.performClick()
                 } else {
                     handleCardSelectOrRange(currentPosition, imageUrl)
