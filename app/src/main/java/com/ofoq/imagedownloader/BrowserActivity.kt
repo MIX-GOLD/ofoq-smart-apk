@@ -41,6 +41,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -63,6 +64,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -1059,6 +1061,47 @@ class BrowserActivity : AppCompatActivity() {
                 uri.path.orEmpty().startsWith("/a/") &&
                 uri.path.orEmpty().trim('/').substringAfterLast('/').isNotBlank()
         } catch (_: Exception) { false }
+    }
+
+    private fun isBlockedAdRequest(rawUrl: String): Boolean {
+        if (rawUrl.isBlank()) return false
+        val uri = try { Uri.parse(rawUrl) } catch (_: Exception) { return false }
+        val host = uri.host?.lowercase(Locale.US).orEmpty()
+        if (host.isEmpty()) return false
+        // Never interfere with artwork CDNs, authentication, or upload targets
+        if (host == "i.pximg.net" || host == "accounts.pixiv.net" || host == "oauth.secure.pixiv.net" ||
+            host == "imgbb.com" || host.endsWith(".imgbb.com") ||
+            host == "freeimage.host" || host.endsWith(".freeimage.host")
+        ) return false
+
+        val blockedHosts = listOf(
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com", "googletagservices.com",
+            "adservice.google.com", "ads.pixiv.net", "pixon.ads-pixiv.net", "imp.pixiv.net", "ads-pixiv.net",
+            "taboola.com", "outbrain.com", "criteo.com", "criteo.net", "rubiconproject.com",
+            "pubmatic.com", "adnxs.com", "amazon-adsystem.com", "moatads.com", "yieldmo.com",
+            "openx.net", "casalemedia.com", "popads.net", "propellerads.com", "adsterra.com",
+            "mgid.com", "revcontent.com", "adform.net", "smartadserver.com", "fluct.jp",
+            "microad.jp", "geniee.jp", "im-apps.net", "socdm.com", "gssprt.jp", "adingo.jp",
+            "yjtag.yahoo.co.jp", "yads.c.yimg.jp", "b92.yahoo.co.jp", "b97.yahoo.co.jp",
+            "sp.gmossp-sp.jp", "i-mobile.co.jp", "nend.net", "mediab.jp", "ad-stir.com", "ad-v.jp"
+        )
+        if (blockedHosts.any { host == it || host.endsWith("." + it) }) return true
+
+        val path = uri.path.orEmpty().lowercase(Locale.US)
+        if (host == "pixiv.net" || host.endsWith(".pixiv.net")) {
+            if (path.startsWith("/ad/") || path.startsWith("/ads/") || path.contains("/ads-pixiv") ||
+                path.contains("/pixon/") || path.contains("/adserver") || path.contains("/banner_ad")
+            ) return true
+        }
+        return false
+    }
+
+    private fun injectPixivAdCosmeticHideScript(view: WebView?, pageUrl: String?) {
+        if (view == null || pageUrl.isNullOrBlank()) return
+        val host = try { Uri.parse(pageUrl).host?.lowercase(Locale.US).orEmpty() } catch (_: Exception) { "" }
+        if (host != "pixiv.net" && !host.endsWith(".pixiv.net")) return
+        val js = "(function(){try{if(document.getElementById('ofoq-pixiv-ad-hide'))return;var s=document.createElement('style');s.id='ofoq-pixiv-ad-hide';s.textContent='ins.adsbygoogle,[id^=\"div-gpt-ad\"],[id*=\"google_ads\"],[id^=\"pixon\"],iframe[src*=\"ads-pixiv\"],iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"],iframe[src*=\"yads.c.yimg\"],iframe[src*=\"microad\"],iframe[src*=\"fluct\"],a[href*=\"ads-pixiv\"],a[href*=\"pixon.ads-pixiv\"],[data-testid=\"ad\"],[data-testid=\"ad-slot\"],[data-ga4-label*=\"_ad\"]{display:none!important;visibility:hidden!important;height:0!important;max-height:0!important;overflow:hidden!important;}';(document.head||document.documentElement).appendChild(s);}catch(e){}})();"
+        view.evaluateJavascript(js, null)
     }
 
     private fun isAllowedFreeimageImageUrl(rawUrl: String): Boolean {
@@ -2087,6 +2130,21 @@ class BrowserActivity : AppCompatActivity() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val reqUrl = request?.url?.toString().orEmpty()
+                if (request != null && !request.isForMainFrame && isBlockedAdRequest(reqUrl)) {
+                    return WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        204,
+                        "No Content",
+                        emptyMap(),
+                        ByteArrayInputStream(ByteArray(0))
+                    )
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val scheme = request?.url?.scheme?.lowercase() ?: return true
                 return scheme != "http" && scheme != "https"
@@ -2155,6 +2213,7 @@ class BrowserActivity : AppCompatActivity() {
                 isWebPageLoading = false
                 webLoadProgress = 100
                 view?.evaluateJavascript("window.__ofoqNativePageLoading = false;", null)
+                injectPixivAdCosmeticHideScript(view, url)
                 CookieManager.getInstance().flush()
                 syncUrlBar(url)
                 updateActiveTabMetadata(url, view?.title)
@@ -2997,7 +3056,7 @@ class BrowserActivity : AppCompatActivity() {
                             connectTimeout = 5000
                             readTimeout = 5000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "OfoqSmart/3.1.1")
+                            setRequestProperty("User-Agent", "OfoqSmart/3.1.2")
                             setRequestProperty("Referer", "https://www.pixiv.net/")
                         }
                         try {
@@ -3024,7 +3083,7 @@ class BrowserActivity : AppCompatActivity() {
                             connectTimeout = 5000
                             readTimeout = 5000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "OfoqSmart/3.1.1")
+                            setRequestProperty("User-Agent", "OfoqSmart/3.1.2")
                         }
                         var code = try {
                             conn.responseCode
@@ -3037,7 +3096,7 @@ class BrowserActivity : AppCompatActivity() {
                                 connectTimeout = 5000
                                 readTimeout = 5000
                                 instanceFollowRedirects = true
-                                setRequestProperty("User-Agent", "OfoqSmart/3.1.1")
+                                setRequestProperty("User-Agent", "OfoqSmart/3.1.2")
                             }
                             code = try {
                                 conn.responseCode

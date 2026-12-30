@@ -140,6 +140,7 @@ class GalleryActivity : AppCompatActivity() {
     private val worker = Executors.newFixedThreadPool(4)
     private val autoDownloadHandler = Handler(Looper.getMainLooper())
     private var noticeHideRunnable: Runnable? = null
+    private var aiAutoWaitRunnable: Runnable? = null
 
     private var autoSelectAndOpenOptionsPending = false
     private var autoSelectAndOpenOptionsStarted = false
@@ -317,6 +318,7 @@ class GalleryActivity : AppCompatActivity() {
         AppSessionData.liveScanListener = null
         deepRingHandler.removeCallbacksAndMessages(null)
         noticeHideRunnable = null
+        aiAutoWaitRunnable = null
         autoDownloadHandler.removeCallbacksAndMessages(null)
         galleryAiFabAnimators.forEach { it.cancel() }
         galleryAiFabAnimators.clear()
@@ -610,6 +612,8 @@ class GalleryActivity : AppCompatActivity() {
         autoSelectAndOpenOptionsStarted = false
         aiAutoSaveInProgress = false
         AppSessionData.aiAutoTaskRunning = false
+        aiAutoWaitRunnable?.let { autoDownloadHandler.removeCallbacks(it) }
+        aiAutoWaitRunnable = null
         humanAutoSelectionTask?.let { autoDownloadHandler.removeCallbacks(it) }
         humanAutoSelectionTask = null
         humanAutoSelectionRunning = false
@@ -628,6 +632,8 @@ class GalleryActivity : AppCompatActivity() {
         autoSelectAndOpenOptionsStarted = false
         aiAutoSaveInProgress = false
         AppSessionData.aiAutoTaskRunning = false
+        aiAutoWaitRunnable?.let { autoDownloadHandler.removeCallbacks(it) }
+        aiAutoWaitRunnable = null
         humanAutoSelectionTask = null
         humanAutoSelectionRunning = false
         aiAutoFilenameEditorOpened = false
@@ -687,8 +693,8 @@ class GalleryActivity : AppCompatActivity() {
         autoSelectAndOpenOptionsStarted = true
         autoSelectAndOpenOptionsPending = false
         refreshGalleryAiAutoButton()
-        autoDownloadHandler.postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
+        val waitTask = Runnable {
+            if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@Runnable
 
             priorityMode = "order"
             filenameRule = "custom"
@@ -701,29 +707,117 @@ class GalleryActivity : AppCompatActivity() {
             saveGalleryPrefs()
 
             val mergedCandidates = (AppSessionData.pendingPixivArtworkImageUrls + allImages).distinct()
-            val targets = filterCleanTargetsForAiAuto(mergedCandidates)
-            if (targets.isEmpty()) {
-                finishGalleryAiAutoFlow()
-                showGalleryNotice("AI Auto: لا توجد صور أصلية بعد تنقية الإعلانات والأيقونات", 3400L)
-                return@postDelayed
-            }
+            val probeCandidates = prefilterCandidatesForDimensionProbe(mergedCandidates)
+            awaitBatchDimensionsThenProceed(probeCandidates) {
+                if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@awaitBatchDimensionsThenProceed
 
-            rebuildVisibleList()
-            visibleImages = targets
-            selectedUrls.clear()
-            adapter.notifyDataSetChanged()
-            syncDedupeQuickBarUi()
-            updateHeaderTitle()
-            updateSelectionUi()
-            updateStatsUi()
-            showAiTaskStrip("تنقية الدفعة: ${targets.size} صورة أصلية (تمت إزالة التكرار والأيقونات)")
+                val targets = filterCleanTargetsForAiAuto(mergedCandidates)
+                if (targets.isEmpty()) {
+                    finishGalleryAiAutoFlow()
+                    showGalleryNotice("AI Auto: لا توجد صور أصلية بعد تنقية الإعلانات والأيقونات", 3400L)
+                    return@awaitBatchDimensionsThenProceed
+                }
 
-            tvTitle.text = "AI Auto: فحص الصور..."
-            analyzePixivImageSet(targets) {
-                if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@analyzePixivImageSet
-                startHumanAutoSelection(targets)
+                rebuildVisibleList()
+                visibleImages = targets
+                selectedUrls.clear()
+                adapter.notifyDataSetChanged()
+                syncDedupeQuickBarUi()
+                updateHeaderTitle()
+                updateSelectionUi()
+                updateStatsUi()
+                showAiTaskStrip("تنقية الدفعة: ${targets.size} صورة أصلية (تمت إزالة التكرار والأيقونات)")
+
+                tvTitle.text = "AI Auto: فحص الصور..."
+                analyzePixivImageSet(targets) {
+                    if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@analyzePixivImageSet
+                    startHumanAutoSelection(targets)
+                }
             }
-        }, 1800L)
+        }
+        aiAutoWaitRunnable = waitTask
+        autoDownloadHandler.postDelayed(waitTask, 900L)
+    }
+
+    private fun prefilterCandidatesForDimensionProbe(rawUrls: List<String>): List<String> {
+        val unique = rawUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (unique.isEmpty()) return emptyList()
+        val isPixivArtworkPage = pageUrl.contains("pixiv.net", ignoreCase = true) &&
+            Regex("/artworks/\\d+", RegexOption.IGNORE_CASE).containsMatchIn(pageUrl)
+        val scoped = if (isPixivArtworkPage) {
+            val strict = unique.filter { isPixivArtworkImageUrl(it) }
+            if (strict.isNotEmpty()) strict else unique
+        } else {
+            unique
+        }
+        val cleaned = scoped.filterNot { isLikelyAdOrIcon(it) }
+        return (if (cleaned.isNotEmpty()) cleaned else scoped).take(60)
+    }
+
+    private fun awaitBatchDimensionsThenProceed(
+        candidates: List<String>,
+        maxWaitMs: Long = 8000L,
+        onReady: () -> Unit
+    ) {
+        if (candidates.isEmpty()) {
+            onReady()
+            return
+        }
+
+        val pendingToProbe = candidates.filter { url ->
+            val dims = dimensionsMap[url]
+            (dims == null || dims.first <= 0 || dims.second <= 0) && !failedUrls.contains(url)
+        }
+        if (pendingToProbe.isEmpty()) {
+            onReady()
+            return
+        }
+
+        // Reuse the same 480px cache key used by GalleryAdapter so zero redundant downloads occur.
+        pendingToProbe.forEach { url ->
+            ImageNetworkHelper.loadBitmapWithMeta(url, pageUrl, 480) { meta ->
+                if (isFinishing || isDestroyed) return@loadBitmapWithMeta
+                val bmp = meta?.bitmap
+                if (bmp != null && meta != null) {
+                    loadedUrls.add(url)
+                    failedUrls.remove(url)
+                    val trueW = if (meta.fullWidth > 0) meta.fullWidth else bmp.width
+                    val trueH = if (meta.fullHeight > 0) meta.fullHeight else bmp.height
+                    dimensionsMap[url] = Pair(trueW, trueH)
+                    if (meta.sizeBytes > 0) sizeBytesMap[url] = meta.sizeBytes
+                    if (meta.formatLabel.isNotBlank()) formatMap[url] = meta.formatLabel
+                } else {
+                    failedUrls.add(url)
+                }
+                updateStatsUi()
+            }
+        }
+
+        val total = candidates.size
+        val startMs = System.currentTimeMillis()
+        var finished = false
+        val poll = object : Runnable {
+            override fun run() {
+                if (finished || isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return
+                val resolved = candidates.count { url ->
+                    val dims = dimensionsMap[url]
+                    (dims != null && dims.first > 0 && dims.second > 0) || failedUrls.contains(url)
+                }
+                val elapsed = System.currentTimeMillis() - startMs
+                tvTitle.text = "تحميل: \u202A$resolved / $total\u202C"
+                showAiTaskStrip("تجهيز أبعاد الصور قبل التحديد... (\u202A$resolved / $total\u202C)")
+                if (resolved >= total || elapsed >= maxWaitMs) {
+                    finished = true
+                    aiAutoWaitRunnable = null
+                    onReady()
+                } else {
+                    aiAutoWaitRunnable = this
+                    autoDownloadHandler.postDelayed(this, 350L)
+                }
+            }
+        }
+        aiAutoWaitRunnable = poll
+        autoDownloadHandler.post(poll)
     }
 
     private fun analyzePixivImageSet(
