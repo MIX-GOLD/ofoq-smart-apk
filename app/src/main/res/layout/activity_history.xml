@@ -46,36 +46,80 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="10dp"
         android:paddingBottom="8dp">
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnHistoryTabVisits"
             android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="6dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:background="@drawable/bg_active_chip"
             android:minWidth="0dp"
-            android:text="سجل الزيارات"
+            android:text="الزيارات"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnHistoryTabDownloads"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:background="@drawable/bg_dark_chip"
             android:minWidth="0dp"
-            android:text="سجل التنزيلات"
+            android:text="التنزيلات"
             android:textAllCaps="false"
             android:textColor="#D4D4D8"
-            android:textSize="12sp"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnHistoryTabBookmarks"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_dark_chip"
+            android:minWidth="0dp"
+            android:text="الإشارات"
+            android:textAllCaps="false"
+            android:textColor="#D4D4D8"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnHistoryTabRecent"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_dark_chip"
+            android:minWidth="0dp"
+            android:text="المغلقة"
+            android:textAllCaps="false"
+            android:textColor="#D4D4D8"
+            android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <EditText
+        android:id="@+id/etHistorySearch"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/bg_url_pill"
+        android:hint="ابحث في العنوان أو الرابط..."
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:paddingHorizontal="14dp"
+        android:singleLine="true"
+        android:textColor="#F4F4F5"
+        android:textColorHint="#9CA3AF"
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/tvHistoryEmpty"

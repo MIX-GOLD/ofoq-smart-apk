@@ -382,6 +382,13 @@ class BrowserActivity : AppCompatActivity() {
             runOnUiThread {
                 aiCleanedSessionCount += count
                 AppSettingsStore.addAiCleanedCount(this@BrowserActivity, count)
+                AiCleanedLogStore.add(
+                    this@BrowserActivity,
+                    label.ifBlank { "عمل محذوف على Pixiv" },
+                    webView.url.orEmpty(),
+                    "تمت إزالة القلب عن عمل محذوف أو خاص",
+                    "pixiv_auto_clean"
+                )
                 refreshAiAutoUi()
                 val now = System.currentTimeMillis()
                 if (now - aiLastToastMs >= 2800L) {
@@ -2667,7 +2674,7 @@ class BrowserActivity : AppCompatActivity() {
             )
             setLayout(widthPx, WindowManager.LayoutParams.WRAP_CONTENT)
             attributes = attributes.apply {
-                y = (122f * resources.displayMetrics.density).toInt()
+                y = (104f * resources.displayMetrics.density).toInt()
             }
         }
 
@@ -2695,6 +2702,12 @@ class BrowserActivity : AppCompatActivity() {
         val seekPageSpeed = dialog.findViewById<SeekBar>(R.id.seekPopupPageSpeed)
         val btnStepPrev = dialog.findViewById<Button>(R.id.btnPopupStepPrev)
         val btnStepNext = dialog.findViewById<Button>(R.id.btnPopupStepNext)
+        val btnScanBookmarks = dialog.findViewById<Button>(R.id.btnPopupScanBookmarks)
+        val tvScanResult = dialog.findViewById<TextView>(R.id.tvPopupAiScanResult)
+        val btnViewCleanedLog = dialog.findViewById<Button>(R.id.btnPopupViewCleanedLog)
+        val btnAiOpenSettings = dialog.findViewById<Button>(R.id.btnPopupAiOpenSettings)
+        val btnAiPreviewCursor = dialog.findViewById<Button>(R.id.btnPopupAiPreviewCursor)
+        var isScanningBookmarks = false
 
         fun updatePopupTimer(phase: String, remainingMs: Int, totalMs: Int) {
             val defaultSec = String.format(Locale.US, "%.1f ث", AppSettingsStore.getAiDeleteDelayMs(this) / 1000.0)
@@ -2768,6 +2781,12 @@ class BrowserActivity : AppCompatActivity() {
             }
             val rem = if (aiTimerPhase == "idle") 0 else (aiTimerEndMs - System.currentTimeMillis()).toInt().coerceAtLeast(0)
             updatePopupTimer(aiTimerPhase, rem, aiTimerTotalMs)
+            val bookmarksCount = BookmarksStore.getAll(this).size
+            val cleanedCount = AiCleanedLogStore.getAll(this).size
+            if (!isScanningBookmarks) {
+                btnScanBookmarks.text = "فحص وإزالة المحذوفات من إشاراتي ($bookmarksCount)"
+            }
+            btnViewCleanedLog.text = "سجل العناصر المنظفة ($cleanedCount)"
         }
 
         aiPopupTimerUpdater = { phase, remainingMs, totalMs -> updatePopupTimer(phase, remainingMs, totalMs) }
@@ -2897,9 +2916,232 @@ class BrowserActivity : AppCompatActivity() {
             dialog.dismiss()
             stepPixivPage("next")
         }
+        btnScanBookmarks.setOnClickListener {
+            if (isScanningBookmarks) return@setOnClickListener
+            isScanningBookmarks = true
+            btnScanBookmarks.isEnabled = false
+            btnScanBookmarks.text = "جاري فحص الإشارات..."
+            tvScanResult.visibility = View.VISIBLE
+            tvScanResult.setTextColor(Color.parseColor("#93C5FD"))
+            tvScanResult.text = "جاري فحص الإشارات المحفوظة للتحقق من الأعمال المحذوفة..."
+            scanSavedBookmarksForDeleted(
+                onProgress = { checked, total, removed ->
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                        tvScanResult.text = "تم فحص $checked / $total · تم حذف $removed"
+                    }
+                },
+                onDone = { summary, removed ->
+                    isScanningBookmarks = false
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                        btnScanBookmarks.isEnabled = true
+                        tvScanResult.visibility = View.VISIBLE
+                        tvScanResult.setTextColor(
+                            if (removed > 0) Color.parseColor("#6EE7B7") else Color.parseColor("#D4D4D8")
+                        )
+                        tvScanResult.text = summary
+                        refreshPopup()
+                    }
+                    Toast.makeText(this, summary, Toast.LENGTH_LONG).show()
+                }
+            )
+        }
+        btnViewCleanedLog.setOnClickListener {
+            showAiCleanedLogDialog {
+                if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                    refreshPopup()
+                }
+            }
+        }
+        btnAiOpenSettings.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        btnAiPreviewCursor.setOnClickListener {
+            dialog.dismiss()
+            runSmartCursorPreviewTour()
+        }
 
         refreshPopup()
         dialog.show()
+    }
+
+    private fun scanSavedBookmarksForDeleted(
+        onProgress: (checked: Int, total: Int, removed: Int) -> Unit,
+        onDone: (summary: String, removed: Int) -> Unit
+    ) {
+        val bookmarks = BookmarksStore.getAll(this).take(120)
+        if (bookmarks.isEmpty()) {
+            onDone("لا توجد إشارات محفوظة للفحص.", 0)
+            return
+        }
+        val pixivRegex = Regex("/artworks/(\\d+)", RegexOption.IGNORE_CASE)
+        contextWorker.execute {
+            var checked = 0
+            var removed = 0
+            var skipped = 0
+            for (item in bookmarks) {
+                if (isFinishing || isDestroyed) break
+                val rawUrl = item.url.trim()
+                if (!rawUrl.startsWith("http://", ignoreCase = true) && !rawUrl.startsWith("https://", ignoreCase = true)) {
+                    checked++
+                    skipped++
+                    continue
+                }
+                var deadReason: String? = null
+                try {
+                    val pixivMatch = pixivRegex.find(rawUrl)
+                    if (rawUrl.contains("pixiv.net", ignoreCase = true) && pixivMatch != null) {
+                        val illustId = pixivMatch.groupValues[1]
+                        val conn = (URL("https://www.pixiv.net/ajax/illust/$illustId").openConnection() as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = 5000
+                            readTimeout = 5000
+                            instanceFollowRedirects = true
+                            setRequestProperty("User-Agent", "OfoqSmart/3.0.7")
+                            setRequestProperty("Referer", "https://www.pixiv.net/")
+                        }
+                        try {
+                            val code = conn.responseCode
+                            if (code == 404 || code == 410) {
+                                deadReason = "عمل محذوف أو خاص على Pixiv (HTTP $code)"
+                            } else if (code in 200..299) {
+                                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                                if (body.isNotBlank()) {
+                                    val json = JSONObject(body)
+                                    if (json.optBoolean("error", false)) {
+                                        deadReason = "عمل محذوف أو خاص على Pixiv"
+                                    }
+                                }
+                            } else {
+                                skipped++
+                            }
+                        } finally {
+                            conn.disconnect()
+                        }
+                    } else {
+                        var conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "HEAD"
+                            connectTimeout = 5000
+                            readTimeout = 5000
+                            instanceFollowRedirects = true
+                            setRequestProperty("User-Agent", "OfoqSmart/3.0.7")
+                        }
+                        var code = try {
+                            conn.responseCode
+                        } finally {
+                            conn.disconnect()
+                        }
+                        if (code == 405 || code == 403 || code == 400) {
+                            conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                connectTimeout = 5000
+                                readTimeout = 5000
+                                instanceFollowRedirects = true
+                                setRequestProperty("User-Agent", "OfoqSmart/3.0.7")
+                            }
+                            code = try {
+                                conn.responseCode
+                            } finally {
+                                conn.disconnect()
+                            }
+                        }
+                        if (code == 404 || code == 410) {
+                            deadReason = "الرابط غير متاح (HTTP $code)"
+                        } else if (code !in 200..399) {
+                            skipped++
+                        }
+                    }
+                } catch (_: Exception) {
+                    skipped++
+                }
+                checked++
+                if (deadReason != null) {
+                    BookmarksStore.removeByUrl(this@BrowserActivity, rawUrl)
+                    AiCleanedLogStore.add(
+                        this@BrowserActivity,
+                        item.title.ifBlank { rawUrl },
+                        rawUrl,
+                        deadReason,
+                        "bookmark_scan"
+                    )
+                    AppSettingsStore.addAiCleanedCount(this@BrowserActivity, 1)
+                    removed++
+                }
+                val c = checked
+                val r = removed
+                runOnUiThread {
+                    if (deadReason != null) {
+                        aiCleanedSessionCount += 1
+                    }
+                    onProgress(c, bookmarks.size, r)
+                }
+            }
+            val summary = if (removed > 0) {
+                "اكتمل فحص $checked إشارة — تمت إزالة $removed رابط محذوف وحفظه في السجل."
+            } else if (skipped > 0) {
+                "اكتمل فحص $checked إشارة — لا توجد روابط محذوفة مؤكدة (تعذر التحقق من $skipped)."
+            } else {
+                "اكتمل فحص $checked إشارة — جميع الإشارات متاحة ولا توجد محذوفات."
+            }
+            runOnUiThread {
+                refreshAiAutoUi()
+                onDone(summary, removed)
+            }
+        }
+    }
+
+    private fun showAiCleanedLogDialog(onUpdated: () -> Unit) {
+        val entries = AiCleanedLogStore.getAll(this)
+        if (entries.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("سجل العناصر المنظفة")
+                .setMessage("سجل العناصر المنظفة فارغ حالياً.")
+                .setNegativeButton("إغلاق", null)
+                .show()
+            return
+        }
+        val labels = entries.map { item ->
+            val sourceLabel = if (item.source == "bookmark_scan") "فحص الإشارات" else "تنظيف Pixiv"
+            val urlLine = if (item.url.isNotBlank()) "\n${item.url}" else ""
+            "${item.title}\n${item.reason} · $sourceLabel · ${item.cleanedAt}$urlLine"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("سجل العناصر المنظفة (${entries.size})")
+            .setItems(labels) { _, which ->
+                val target = entries.getOrNull(which) ?: return@setItems
+                val targetUrl = target.url.trim()
+                if (targetUrl.startsWith("http://", ignoreCase = true) || targetUrl.startsWith("https://", ignoreCase = true)) {
+                    webView.loadUrl(targetUrl)
+                    Toast.makeText(this, "تم فتح الرابط في المتصفح", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clip.setPrimaryClip(ClipData.newPlainText("cleaned_item", target.title))
+                    Toast.makeText(this, "تم نسخ عنوان العنصر", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setPositiveButton("نسخ التقرير") { _, _ ->
+                val report = entries.joinToString("\n\n") { item ->
+                    val sourceLabel = if (item.source == "bookmark_scan") "bookmark_scan" else "pixiv_auto_clean"
+                    "• ${item.title}\n  ${item.reason} ($sourceLabel - ${item.cleanedAt})\n  ${item.url}"
+                }
+                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clip.setPrimaryClip(ClipData.newPlainText("ai_cleaned_report", report))
+                Toast.makeText(this, "تم نسخ تقرير العناصر المنظفة", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("مسح السجل") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("مسح سجل العناصر المنظفة")
+                    .setMessage("هل تريد مسح جميع السجلات المحفوظة؟")
+                    .setPositiveButton("مسح") { _, _ ->
+                        AiCleanedLogStore.clear(this)
+                        onUpdated()
+                        Toast.makeText(this, "تم مسح سجل العناصر المنظفة", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     private fun extractPixivPostMetadataAndOpenFolder(autoSubmit: Boolean) {
@@ -6240,15 +6482,18 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         val btnNew = dialog.findViewById<ImageButton>(R.id.btnSwitcherNewTab)
         val btnAll = dialog.findViewById<Button>(R.id.btnSwitcherFilterAll)
         val btnGroups = dialog.findViewById<Button>(R.id.btnSwitcherFilterGroups)
+        val btnIncognito = dialog.findViewById<Button>(R.id.btnSwitcherFilterIncognito)
         val btnNewGroup = dialog.findViewById<Button>(R.id.btnSwitcherNewGroup)
         val btnClose = dialog.findViewById<ImageButton>(R.id.btnSwitcherClose)
         val etSearch = dialog.findViewById<EditText>(R.id.etSwitcherSearch)
+        val tvEmpty = dialog.findViewById<TextView>(R.id.tvSwitcherEmpty)
         val rvCards = dialog.findViewById<RecyclerView>(R.id.rvSwitcherCards)
         val undoBar = dialog.findViewById<View>(R.id.switcherUndoBar)
         val tvUndoLabel = dialog.findViewById<TextView>(R.id.tvUndoTabLabel)
         val btnUndo = dialog.findViewById<Button>(R.id.btnUndoCloseTab)
+        val btnDismissUndo = dialog.findViewById<ImageButton>(R.id.btnDismissUndoTab)
 
-        var filterGroupsOnly = false
+        var filterMode = "all"
         var focusedGroupId: String? = null
         var closedTabSnapshot: BrowserTabItem? = null
         var closedTabIdx = 0
@@ -6278,6 +6523,14 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                         entries.add(SwitcherEntry.SingleTab(t))
                     }
                 }
+            } else if (filterMode == "incognito") {
+                btnBack.visibility = View.GONE
+                for (tab in tabsState.tabs) {
+                    if (!tab.isIncognito) continue
+                    if (q.isEmpty() || tab.title.lowercase().contains(q) || tab.url.lowercase().contains(q)) {
+                        entries.add(SwitcherEntry.SingleTab(tab))
+                    }
+                }
             } else {
                 btnBack.visibility = View.GONE
                 val emittedGroups = hashSetOf<String>()
@@ -6298,7 +6551,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                                 entries.add(SwitcherEntry.GroupCluster(grp, matching))
                             }
                         }
-                    } else if (!filterGroupsOnly) {
+                    } else if (filterMode != "groups") {
                         if (q.isEmpty() || tab.title.lowercase().contains(q) || tab.url.lowercase().contains(q)) {
                             entries.add(SwitcherEntry.SingleTab(tab))
                         }
@@ -6306,12 +6559,25 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                 }
             }
 
-            btnAll.setBackgroundResource(if (!filterGroupsOnly) R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
-            btnAll.setTextColor(if (!filterGroupsOnly) Color.WHITE else Color.parseColor("#D4D4D8"))
-            btnGroups.setBackgroundResource(if (filterGroupsOnly) R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
-            btnGroups.setTextColor(if (filterGroupsOnly) Color.WHITE else Color.parseColor("#D4D4D8"))
+            val incognitoCount = tabsState.tabs.count { it.isIncognito }
+            btnAll.setBackgroundResource(if (filterMode == "all") R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
+            btnAll.setTextColor(if (filterMode == "all") Color.WHITE else Color.parseColor("#D4D4D8"))
+            btnGroups.setBackgroundResource(if (filterMode == "groups") R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
+            btnGroups.setTextColor(if (filterMode == "groups") Color.WHITE else Color.parseColor("#D4D4D8"))
+            btnIncognito.setBackgroundResource(if (filterMode == "incognito") R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
+            btnIncognito.setTextColor(if (filterMode == "incognito") Color.WHITE else Color.parseColor("#D4D4D8"))
             btnAll.text = "الكل (${tabsState.tabs.size})"
             btnGroups.text = "المجموعات (${tabsState.groups.size})"
+            btnIncognito.text = "متخفي ($incognitoCount)"
+
+            tvEmpty.text = when {
+                q.isNotEmpty() -> "لا توجد علامات تبويب مطابقة لبحثك"
+                filterMode == "groups" -> "لا توجد مجموعات تبويب بعد"
+                filterMode == "incognito" -> "لا توجد تبويبات تصفّح متخفي مفتوحة"
+                else -> "لا توجد علامات تبويب"
+            }
+            tvEmpty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+            rvCards.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
         }
 
         val gridAdapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -6331,6 +6597,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                 val ivBigFavicon: ImageView = v.findViewById(R.id.ivCardBigFavicon)
                 val tvBigInitial: TextView = v.findViewById(R.id.tvCardBigInitial)
                 val tvDomain: TextView = v.findViewById(R.id.tvCardDomain)
+                val tvImageCount: TextView = v.findViewById(R.id.tvCardImageCount)
             }
 
             inner class GroupHolder(v: View) : RecyclerView.ViewHolder(v) {
@@ -6383,10 +6650,10 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                         val tab = entry.tab
                         val isActive = tab.id == tabsState.activeTabId
                         h.root.setBackgroundResource(if (isActive) R.drawable.bg_switcher_card_active else R.drawable.bg_switcher_card)
-                        h.tvTitle.text = tab.title
+                        h.tvTitle.text = if (tab.isIncognito) "متخفي · ${tab.title}" else tab.title
                         val host = extractHost(tab.url)
                         h.tvDomain.text = host.ifBlank { tab.url }
-                        val initial = (host.firstOrNull() ?: tab.title.firstOrNull() ?: 'G').uppercaseChar().toString()
+                        val initial = if (tab.isIncognito) "؟" else (host.firstOrNull() ?: tab.title.firstOrNull() ?: 'G').uppercaseChar().toString()
                         h.tvInitial.text = initial
                         h.tvInitial.visibility = View.VISIBLE
                         h.ivFavicon.visibility = View.GONE
@@ -6394,7 +6661,18 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                         h.tvBigInitial.visibility = View.VISIBLE
                         h.ivBigFavicon.visibility = View.GONE
 
-                        if (host.isNotBlank()) {
+                        val tabImgs = perTabImages[tab.id].orEmpty()
+                        if (tabImgs.isNotEmpty()) {
+                            h.tvImageCount.text = "${tabImgs.size} صورة"
+                            h.tvImageCount.visibility = View.VISIBLE
+                        } else if (isActive) {
+                            h.tvImageCount.text = "النشط الآن"
+                            h.tvImageCount.visibility = View.VISIBLE
+                        } else {
+                            h.tvImageCount.visibility = View.GONE
+                        }
+
+                        if (!tab.isIncognito && host.isNotBlank()) {
                             val favUrl = "https://www.google.com/s2/favicons?domain=$host&sz=64"
                             h.ivFavicon.tag = favUrl
                             ImageNetworkHelper.loadBitmap(favUrl, tab.url, 64) { bmp ->
@@ -6409,7 +6687,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                             }
                         }
 
-                        val previewUrl = perTabImages[tab.id]?.firstOrNull()
+                        val previewUrl = tabImgs.firstOrNull()
                         h.ivPreview.visibility = View.GONE
                         h.fallbackBox.visibility = View.VISIBLE
                         if (!previewUrl.isNullOrBlank()) {
@@ -6542,15 +6820,20 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         }
         btnNew.setOnClickListener {
             dialog.dismiss()
-            createNewTab(focusedGroupId)
+            createNewTab(focusedGroupId, null, filterMode == "incognito")
         }
         btnAll.setOnClickListener {
-            filterGroupsOnly = false
+            filterMode = "all"
             rebuildEntries()
             gridAdapter.notifyDataSetChanged()
         }
         btnGroups.setOnClickListener {
-            filterGroupsOnly = true
+            filterMode = "groups"
+            rebuildEntries()
+            gridAdapter.notifyDataSetChanged()
+        }
+        btnIncognito.setOnClickListener {
+            filterMode = "incognito"
             rebuildEntries()
             gridAdapter.notifyDataSetChanged()
         }
@@ -6559,6 +6842,10 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
             showCreateGroupDialog(targetId)
         }
         btnClose.setOnClickListener { dialog.dismiss() }
+        btnDismissUndo.setOnClickListener {
+            closedTabSnapshot = null
+            undoBar.visibility = View.GONE
+        }
         btnUndo.setOnClickListener {
             val snap = closedTabSnapshot ?: return@setOnClickListener
             closedTabSnapshot = null
@@ -6571,6 +6858,8 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                 tabsState.activeTabId = restored.id
                 BrowserTabsStore.save(this, tabsState)
                 switchToTab(restored.id)
+                rebuildEntries()
+                gridAdapter.notifyDataSetChanged()
             }
         }
         etSearch.addTextChangedListener(object : TextWatcher {
@@ -6840,14 +7129,16 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         }
         val tvMenuAi = dialog.findViewById<TextView>(R.id.menuItemAiAutoClean)
         val aiEnabledNow = AppSettingsStore.isAiAutoCleanEnabled(this)
+        val aiLogCount = AiCleanedLogStore.getAll(this).size
         tvMenuAi.text = if (aiEnabledNow) {
-            "إيقاف التلقائي AI (مفعّل الآن)"
+            if (aiLogCount > 0) "منظّف AI (مفعّل · سجل: $aiLogCount)" else "إدارة منظّف AI (مفعّل الآن)"
         } else {
-            "تفعيل التلقائي AI لإزالة الصور المحذوفة"
+            if (aiLogCount > 0) "منظّف AI للصور المحذوفة (سجل: $aiLogCount)" else "تفعيل التلقائي AI لإزالة الصور المحذوفة"
         }
         tvMenuAi.setOnClickListener {
             dialog.dismiss()
-            toggleAiAutoClean()
+            AppSettingsStore.setAiAutoMode(this, "clean_deleted")
+            showAiControlDialog()
         }
         dialog.findViewById<TextView>(R.id.menuItemDownloads).setOnClickListener {
             dialog.dismiss()
@@ -6966,7 +7257,9 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
     private fun showHistoryDialog() {
         val items = BrowsingHistoryStore.getAll(this)
         if (items.isEmpty()) {
-            Toast.makeText(this, "سجل التصفح فارغ حالياً", Toast.LENGTH_SHORT).show()
+            val intent = Intent(this, HistoryActivity::class.java)
+            intent.putExtra(HistoryActivity.EXTRA_INITIAL_TAB, "visits")
+            startActivity(intent)
             return
         }
         val labels = items.map { "${it.title}\n${it.url}" }.toTypedArray()
@@ -6974,6 +7267,11 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
             .setTitle("سجل التصفّح (${items.size})")
             .setItems(labels) { _, which ->
                 openInputTarget(items[which].url)
+            }
+            .setPositiveButton("بحث وإدارة الكل") { _, _ ->
+                val intent = Intent(this, HistoryActivity::class.java)
+                intent.putExtra(HistoryActivity.EXTRA_INITIAL_TAB, "visits")
+                startActivity(intent)
             }
             .setNeutralButton("مسح السجل") { _, _ ->
                 BrowsingHistoryStore.clear(this)
@@ -6993,7 +7291,30 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         AlertDialog.Builder(this)
             .setTitle("الإشارات المرجعية (${items.size})")
             .setItems(labels) { _, which ->
-                openInputTarget(items[which].url)
+                val bm = items[which]
+                AlertDialog.Builder(this)
+                    .setTitle(bm.title)
+                    .setItems(arrayOf("فتح في التبويب الحالي", "فتح في تبويب جديد", "نسخ الرابط", "حذف من الإشارات")) { _, action ->
+                        when (action) {
+                            0 -> openInputTarget(bm.url)
+                            1 -> createNewTab(getActiveTab()?.groupId, bm.url, false)
+                            2 -> {
+                                copyText("Ofoq Bookmark", bm.url)
+                                Toast.makeText(this, "تم نسخ الرابط", Toast.LENGTH_SHORT).show()
+                            }
+                            3 -> {
+                                BookmarksStore.removeByUrl(this, bm.url)
+                                Toast.makeText(this, "تم حذف الإشارة المرجعية", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            .setPositiveButton("بحث وإدارة الإشارات") { _, _ ->
+                val intent = Intent(this, HistoryActivity::class.java)
+                intent.putExtra(HistoryActivity.EXTRA_INITIAL_TAB, "bookmarks")
+                startActivity(intent)
             }
             .setNegativeButton("إغلاق", null)
             .show()
@@ -7007,9 +7328,20 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         }
         val labels = items.map { "${it.title} (${it.closedAt})" }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("علامات التبويب الأخيرة")
+            .setTitle("علامات التبويب الأخيرة (${items.size})")
             .setItems(labels) { _, which ->
-                createNewTab(getActiveTab()?.groupId, items[which].url, false)
+                val rec = items[which]
+                RecentClosedStore.removeEntry(this, rec.url, rec.closedAt)
+                createNewTab(getActiveTab()?.groupId, rec.url, false)
+            }
+            .setPositiveButton("عرض في المدير") { _, _ ->
+                val intent = Intent(this, HistoryActivity::class.java)
+                intent.putExtra(HistoryActivity.EXTRA_INITIAL_TAB, "recent")
+                startActivity(intent)
+            }
+            .setNeutralButton("مسح القائمة") { _, _ ->
+                RecentClosedStore.clear(this)
+                Toast.makeText(this, "تم مسح التبويبات المغلقة", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إغلاق", null)
             .show()
@@ -7017,12 +7349,16 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
 
     private fun showSiteControlsDialog() {
         val activeUrl = webView.url ?: ""
+        val activeTitle = webView.title ?: getActiveTab()?.title.orEmpty()
         val jsEnabled = webView.settings.javaScriptEnabled
         val items = arrayOf(
             if (jsEnabled) "JavaScript: مفعّل (اضغط للإيقاف)" else "JavaScript: متوقف (اضغط للتفعيل)",
             if (desktopUserAgentMode) "وضع سطح المكتب: مفعّل (اضغط للجوال)" else "وضع سطح المكتب: متوقف (اضغط للتفعيل)",
             "إعادة فحص الصور في هذه الصفحة",
-            "نسخ رابط الموقع الحالي"
+            "البحث في هذه الصفحة",
+            "الرفع السريع إلى ImgBB",
+            "نسخ رابط الموقع الحالي",
+            "مشاركة رابط الصفحة"
         )
         AlertDialog.Builder(this)
             .setTitle("عناصر التحكّم في الموقع")
@@ -7042,9 +7378,24 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                         webView.reload()
                     }
                     2 -> startOnDemandScanAndOpenGallery(forceRescan = true)
-                    3 -> {
+                    3 -> showFindInPageDialog()
+                    4 -> {
+                        val imgbbUrl = "https://imgbb.com/upload"
+                        createNewTab(getActiveTab()?.groupId, imgbbUrl, false)
+                    }
+                    5 -> {
                         copyText("Ofoq URL", activeUrl)
                         Toast.makeText(this, "تم نسخ الرابط", Toast.LENGTH_SHORT).show()
+                    }
+                    6 -> {
+                        if (activeUrl.isNotBlank()) {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, activeTitle)
+                                putExtra(Intent.EXTRA_TEXT, activeUrl)
+                            }
+                            startActivity(Intent.createChooser(share, "مشاركة الصفحة"))
+                        }
                     }
                 }
             }

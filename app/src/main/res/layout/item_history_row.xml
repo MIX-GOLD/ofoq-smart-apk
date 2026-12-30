@@ -43,4 +43,25 @@
             android:textSize="11sp" />
     </LinearLayout>
 
+    <ImageButton
+        android:id="@+id/btnHistoryRowCopy"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginStart="4dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="نسخ الرابط"
+        android:padding="7dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_copy" />
+
+    <ImageButton
+        android:id="@+id/btnHistoryRowDelete"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="حذف"
+        android:padding="7dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_trash" />
+
 </LinearLayout>

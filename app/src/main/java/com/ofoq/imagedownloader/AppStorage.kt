@@ -770,6 +770,15 @@ object DownloadHistoryStore {
             .edit().putString(KEY_ITEMS, arr.toString()).apply()
     }
 
+    fun removeEntry(context: Context, imageUrl: String, timestamp: String) {
+        val next = getAll(context).toMutableList()
+        val idx = next.indexOfFirst { it.imageUrl == imageUrl && it.timestamp == timestamp }
+        if (idx >= 0) {
+            next.removeAt(idx)
+            replaceAll(context, next)
+        }
+    }
+
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().remove(KEY_ITEMS).apply()
@@ -1462,6 +1471,27 @@ object BookmarksStore {
         return added
     }
 
+    fun addOrUpdate(context: Context, title: String, url: String) {
+        val clean = url.trim()
+        if (clean.isEmpty()) return
+        val list = getAll(context).toMutableList()
+        list.removeAll { it.url == clean }
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+        list.add(0, BookmarkEntry(title.ifBlank { clean }, clean, now))
+        save(context, list.take(150))
+    }
+
+    fun removeByUrl(context: Context, url: String) {
+        val clean = url.trim()
+        if (clean.isEmpty()) return
+        val next = getAll(context).filterNot { it.url == clean }
+        save(context, next)
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    }
+
     private fun save(context: Context, list: List<BookmarkEntry>) {
         val arr = JSONArray()
         for (item in list) {
@@ -1529,6 +1559,15 @@ object BrowsingHistoryStore {
             .edit().putString(KEY, arr.toString()).apply()
     }
 
+    fun removeEntry(context: Context, url: String, visitedAt: String) {
+        val next = getAll(context).toMutableList()
+        val idx = next.indexOfFirst { it.url == url && it.visitedAt == visitedAt }
+        if (idx >= 0) {
+            next.removeAt(idx)
+            replaceAll(context, next)
+        }
+    }
+
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
@@ -1559,6 +1598,23 @@ object RecentClosedStore {
         val list = getAll(context).toMutableList()
         val now = SimpleDateFormat("HH:mm", Locale.US).format(Date())
         list.add(0, RecentClosedTabEntry(tab.title.ifBlank { tab.url }, tab.url, now))
+        persist(context, list)
+    }
+
+    fun removeEntry(context: Context, url: String, closedAt: String) {
+        val list = getAll(context).toMutableList()
+        val idx = list.indexOfFirst { it.url == url && it.closedAt == closedAt }
+        if (idx >= 0) {
+            list.removeAt(idx)
+            persist(context, list)
+        }
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    }
+
+    private fun persist(context: Context, list: List<RecentClosedTabEntry>) {
         val arr = JSONArray()
         for (item in list.take(25)) {
             arr.put(JSONObject().apply {
@@ -1568,6 +1624,76 @@ object RecentClosedStore {
             })
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+    }
+}
+
+data class AiCleanedRecord(
+    val title: String,
+    val url: String,
+    val reason: String,
+    val source: String,
+    val cleanedAt: String
+)
+
+object AiCleanedLogStore {
+    private const val PREFS = "ofoq_browser_meta"
+    private const val KEY = "ai_cleaned_log_v1"
+
+    fun getAll(context: Context): List<AiCleanedRecord> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
+        val out = mutableListOf<AiCleanedRecord>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val title = o.optString("title", "").trim().ifBlank { "عنصر محذوف" }
+                out.add(
+                    AiCleanedRecord(
+                        title = title,
+                        url = o.optString("url", ""),
+                        reason = o.optString("reason", "تمت إزالة عنصر محذوف أو غير متاح"),
+                        source = o.optString("source", "pixiv_auto_clean"),
+                        cleanedAt = o.optString("cleanedAt", "")
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    fun add(context: Context, title: String, url: String, reason: String, source: String = "pixiv_auto_clean") {
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+        val list = getAll(context).toMutableList()
+        list.add(
+            0,
+            AiCleanedRecord(
+                title = title.trim().ifBlank { "عنصر محذوف" },
+                url = url.trim(),
+                reason = reason.trim().ifBlank { "تمت إزالة عنصر محذوف أو غير متاح" },
+                source = source,
+                cleanedAt = now
+            )
+        )
+        replaceAll(context, list)
+    }
+
+    fun replaceAll(context: Context, items: List<AiCleanedRecord>) {
+        val arr = JSONArray()
+        for (item in items.take(100)) {
+            arr.put(JSONObject().apply {
+                put("title", item.title)
+                put("url", item.url)
+                put("reason", item.reason)
+                put("source", item.source)
+                put("cleanedAt", item.cleanedAt)
+            })
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 }
 
