@@ -3057,7 +3057,7 @@ class BrowserActivity : AppCompatActivity() {
                             connectTimeout = 5000
                             readTimeout = 5000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "OfoqSmart/3.1.4")
+                            setRequestProperty("User-Agent", "OfoqSmart/3.1.5")
                             setRequestProperty("Referer", "https://www.pixiv.net/")
                         }
                         try {
@@ -3084,7 +3084,7 @@ class BrowserActivity : AppCompatActivity() {
                             connectTimeout = 5000
                             readTimeout = 5000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "OfoqSmart/3.1.4")
+                            setRequestProperty("User-Agent", "OfoqSmart/3.1.5")
                         }
                         var code = try {
                             conn.responseCode
@@ -3097,7 +3097,7 @@ class BrowserActivity : AppCompatActivity() {
                                 connectTimeout = 5000
                                 readTimeout = 5000
                                 instanceFollowRedirects = true
-                                setRequestProperty("User-Agent", "OfoqSmart/3.1.4")
+                                setRequestProperty("User-Agent", "OfoqSmart/3.1.5")
                             }
                             code = try {
                                 conn.responseCode
@@ -3209,11 +3209,13 @@ class BrowserActivity : AppCompatActivity() {
             "جاري استخراج بيانات المنشور والصور من Pixiv..."
         )
         val flag = if (autoSubmit) "true" else "false"
+        val preferLowQuality = if (AppSettingsStore.getAiAutoQualityMode(this) == "lowest") "true" else "false"
         val js = """
             (async function() {
               try {
                 var url = location.href || '';
                 var m = url.match(/pixiv\.net\/(?:en\/)?artworks\/(\d+)/i);
+                var preferLowQuality = $preferLowQuality;
                 var title = '';
                 var author = '';
                 var tags = [];
@@ -3242,7 +3244,10 @@ class BrowserActivity : AppCompatActivity() {
                       var j2 = await r2.json();
                       var arr = (j2 && j2.body) || [];
                       for (var k = 0; k < arr.length; k++) {
-                        var u = (arr[k].urls && (arr[k].urls.original || arr[k].urls.regular || arr[k].urls.small)) || '';
+                        var urlsObj = arr[k].urls || {};
+                        var u = preferLowQuality
+                          ? (urlsObj.regular || urlsObj.small || urlsObj.original || '')
+                          : (urlsObj.original || urlsObj.regular || urlsObj.small || '');
                         if (u) images.push(u);
                       }
                     }
@@ -3263,12 +3268,20 @@ class BrowserActivity : AppCompatActivity() {
                 }
                 if (images.length === 0) {
                   var domImgs = document.querySelectorAll('img');
+                  var artworkPrefix = (m && m[1]) ? ('/' + m[1] + '_') : '';
+                  var scopedDom = [];
+                  var generalDom = [];
                   for (var d = 0; d < domImgs.length; d++) {
                     var src = domImgs[d].currentSrc || domImgs[d].src || '';
                     if (src && /^https?:\/\//i.test(src) && src.indexOf('embed.pixiv.net') === -1 && (domImgs[d].naturalWidth || 0) >= 180) {
-                      images.push(src);
+                      if (artworkPrefix && src.indexOf(artworkPrefix) !== -1) {
+                        scopedDom.push(src);
+                      } else {
+                        generalDom.push(src);
+                      }
                     }
                   }
+                  images = scopedDom.length > 0 ? scopedDom : generalDom;
                 }
                 if (window.OfoqBridge && window.OfoqBridge.onPixivPostExtracted) {
                   window.OfoqBridge.onPixivPostExtracted(JSON.stringify({

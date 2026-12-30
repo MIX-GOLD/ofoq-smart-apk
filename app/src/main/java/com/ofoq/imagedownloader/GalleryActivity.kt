@@ -25,6 +25,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -784,22 +785,31 @@ class GalleryActivity : AppCompatActivity() {
     ): List<String> {
         val unique = rawUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (unique.isEmpty()) return emptyList()
-        val isPixivArtworkPage = pageUrl.contains("pixiv.net", ignoreCase = true) &&
-            Regex("/artworks/\\d+", RegexOption.IGNORE_CASE).containsMatchIn(pageUrl)
-        val scoped = if (isPixivArtworkPage) {
-            val strict = unique.filter { isPixivArtworkImageUrl(it) }
-            if (strict.isNotEmpty()) strict else unique
+        val activeArtworkId = extractPixivArtworkId(pageUrl)
+        val scoped = if (!activeArtworkId.isNullOrBlank()) {
+            val exactArtwork = unique.filter { isPixivArtworkImageUrl(it, activeArtworkId) }
+            if (exactArtwork.isNotEmpty()) {
+                exactArtwork
+            } else {
+                val anyArtwork = unique.filter { isPixivArtworkImageUrl(it) }
+                if (anyArtwork.isNotEmpty()) anyArtwork else unique
+            }
         } else {
             unique
         }
         val cleaned = scoped.filterNot { isLikelyAdOrIcon(it) }
         val pool = if (cleaned.isNotEmpty()) cleaned else scoped
-        // Data-saver mode: skip probing multi-MB img-original URLs when a lighter preview already exists
+        // Data-saver mode: skip probing multi-MB img-original URLs and avoid square crops when regular preview exists
         val lightFiltered = if (qualityMode == "lowest") {
             val groups = pool.groupBy { getDuplicateGroupKey(it).ifEmpty { it } }
             groups.values.flatMap { bucket ->
+                val uncroppedLight = bucket.filter { inferUrlQualityTier(it) in 2..3 && !isPixivSquareThumb(it) }
                 val lighter = bucket.filter { inferUrlQualityTier(it) < 4 }
-                if (lighter.isNotEmpty()) lighter else bucket
+                when {
+                    uncroppedLight.isNotEmpty() -> uncroppedLight
+                    lighter.isNotEmpty() -> lighter
+                    else -> bucket
+                }
             }
         } else {
             pool
@@ -1137,6 +1147,7 @@ class GalleryActivity : AppCompatActivity() {
 
         autoDownloadHandler.postDelayed({
             if (!isFinishing && !isDestroyed && targets.isNotEmpty()) {
+                hideAiTaskStrip()
                 showDownloadOptionsDialog(targets)
             }
         }, 900L)
@@ -1212,17 +1223,29 @@ class GalleryActivity : AppCompatActivity() {
         }
     }
 
-    private fun isPixivArtworkImageUrl(rawUrl: String): Boolean {
+    private fun extractPixivArtworkId(rawUrl: String): String? {
+        if (!rawUrl.contains("pixiv.net", ignoreCase = true)) return null
+        return Regex("/artworks/(\\d+)", RegexOption.IGNORE_CASE).find(rawUrl)?.groupValues?.getOrNull(1)
+    }
+
+    private fun isPixivSquareThumb(rawUrl: String): Boolean {
+        val low = rawUrl.lowercase(Locale.US)
+        return low.contains("pximg.net") &&
+            Regex("/(?:custom-thumb|c/\\d+x\\d+[^/]*)/|_(?:square|custom)\\d+\\.").containsMatchIn(low)
+    }
+
+    private fun isPixivArtworkImageUrl(rawUrl: String, requiredArtworkId: String? = null): Boolean {
         return try {
             val parsed = URL(rawUrl)
             val host = parsed.host.lowercase(Locale.US)
             val path = parsed.path.orEmpty()
             val isPixivCdn = host == "pximg.net" || host.endsWith(".pximg.net")
-            val isArtworkFile = Regex(
-                "(?:^|/)\\d+_p\\d+(?:_[a-z0-9]+)?\\.(?:jpe?g|png|webp|gif|avif)$",
+            if (!isPixivCdn) return false
+            val idPattern = if (!requiredArtworkId.isNullOrBlank()) Regex.escape(requiredArtworkId) else "\\d+"
+            Regex(
+                "(?:^|/)${idPattern}_(?:p\\d+(?:_[a-z0-9]+)?|master\\d+|ugoira\\d+|square\\d+|custom\\d+)\\.(?:jpe?g|png|webp|gif|avif)$",
                 RegexOption.IGNORE_CASE
             ).containsMatchIn(path)
-            isPixivCdn && isArtworkFile
         } catch (_: Exception) {
             false
         }
@@ -1250,12 +1273,16 @@ class GalleryActivity : AppCompatActivity() {
     ): List<String> {
         val unique = rawUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (unique.isEmpty()) return emptyList()
-        val isPixivArtworkPage = pageUrl.contains("pixiv.net", ignoreCase = true) &&
-            Regex("/artworks/\\d+", RegexOption.IGNORE_CASE).containsMatchIn(pageUrl)
+        val activeArtworkId = extractPixivArtworkId(pageUrl)
 
-        val artworkOnly = if (isPixivArtworkPage) {
-            val strict = unique.filter { isPixivArtworkImageUrl(it) }
-            if (strict.isNotEmpty()) strict else unique
+        val artworkOnly = if (!activeArtworkId.isNullOrBlank()) {
+            val exactArtwork = unique.filter { isPixivArtworkImageUrl(it, activeArtworkId) }
+            if (exactArtwork.isNotEmpty()) {
+                exactArtwork
+            } else {
+                val strict = unique.filter { isPixivArtworkImageUrl(it) }
+                if (strict.isNotEmpty()) strict else unique
+            }
         } else {
             unique
         }
@@ -1409,6 +1436,11 @@ class GalleryActivity : AppCompatActivity() {
         val tierB = inferUrlQualityTier(b)
 
         return if (mode == "lowest") {
+            val sqA = isPixivSquareThumb(a)
+            val sqB = isPixivSquareThumb(b)
+            if (sqA != sqB && (!sqA && tierA < 4 || !sqB && tierB < 4)) {
+                return if (!sqA) -1 else 1
+            }
             val effAreaA = if (areaA > 0L) areaA else Long.MAX_VALUE
             val effAreaB = if (areaB > 0L) areaB else Long.MAX_VALUE
             if (effAreaA != effAreaB) effAreaA.compareTo(effAreaB)
@@ -1473,11 +1505,19 @@ class GalleryActivity : AppCompatActivity() {
     }
 
     private fun rebuildVisibleList() {
-        val isPixivArtworkPage = pageUrl.contains("pixiv.net", ignoreCase = true) &&
-            Regex("/artworks/\\d+", RegexOption.IGNORE_CASE).containsMatchIn(pageUrl)
+        val activeArtworkId = extractPixivArtworkId(pageUrl)
+        val hasExactArtwork = !activeArtworkId.isNullOrBlank() &&
+            allImages.any { isPixivArtworkImageUrl(it, activeArtworkId) }
 
         val filtered = allImages.filter { url ->
-            if (isPixivArtworkPage && !isPixivArtworkImageUrl(url)) return@filter false
+            if (!activeArtworkId.isNullOrBlank()) {
+                val matchesArtwork = if (hasExactArtwork) {
+                    isPixivArtworkImageUrl(url, activeArtworkId)
+                } else {
+                    isPixivArtworkImageUrl(url)
+                }
+                if (!matchesArtwork) return@filter false
+            }
             if (hideAdsAndIcons && isLikelyAdOrIcon(url)) return@filter false
             val dims = dimensionsMap[url]
             if (dims != null) {
@@ -1897,6 +1937,7 @@ class GalleryActivity : AppCompatActivity() {
     }
 
     private fun showDownloadOptionsDialog(targets: List<String>) {
+        hideAiTaskStrip()
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_download_options)
@@ -2099,6 +2140,19 @@ class GalleryActivity : AppCompatActivity() {
             }
             tvLivePreview.text = "${fmt(0)}\n${fmt(1)}\n⋮\n${fmt(2)}"
         }
+        val accEnabledForAuto = !autoTypedPrefix.isNullOrBlank() &&
+            KeyboardTapAccessibilityService.isEnabled(this)
+        var autoConfirmTask: Runnable? = null
+
+        val tvInlineAutoStatus = TextView(this).apply {
+            textSize = 11.5f
+            textDirection = View.TEXT_DIRECTION_RTL
+            setTextColor(Color.parseColor("#7DD3FC"))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = roundedBackground("#10232D", 10, "#24566A", 1)
+            visibility = View.GONE
+        }
+
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -2107,6 +2161,9 @@ class GalleryActivity : AppCompatActivity() {
         etPrefix.addTextChangedListener(watcher)
         etStart.addTextChangedListener(watcher)
         cbZeroPad.setOnCheckedChangeListener { _, _ -> refreshCustomPreview() }
+        if (!autoTypedPrefix.isNullOrBlank() && autoSelectAndOpenOptionsStarted) {
+            cbZeroPad.isChecked = true
+        }
         refreshCustomPreview()
 
         layout.addView(etPrefix)
@@ -2115,18 +2172,36 @@ class GalleryActivity : AppCompatActivity() {
         layout.addView(tvLivePreview, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8); bottomMargin = dp(8) })
+        layout.addView(tvInlineAutoStatus, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
         layout.addView(btnAutoFill)
 
         if (!autoTypedPrefix.isNullOrBlank()) {
             layout.addView(Button(this).apply {
-                text = "إعادة النقر على مفاتيح الكيبورد"
+                text = if (accEnabledForAuto) {
+                    "إعادة النقر على مفاتيح الكيبورد"
+                } else {
+                    "تفعيل نقر الكيبورد الفعلي (اختياري)"
+                }
                 setOnClickListener {
-                    etPrefix.text.clear()
-                    pendingAutoKeyboardText = autoTypedPrefix
-                    autoKeyboardTypingStarted = false
-                    accessibilityPromptShown = false
-                    keyboardServiceStartRetries = 0
-                    tryStartPendingKeyboardTyping()
+                    autoConfirmTask?.let { t -> autoDownloadHandler.removeCallbacks(t) }
+                    autoConfirmTask = null
+                    if (KeyboardTapAccessibilityService.isEnabled(this@GalleryActivity)) {
+                        etPrefix.text.clear()
+                        pendingAutoKeyboardText = autoTypedPrefix
+                        autoKeyboardTypingStarted = false
+                        accessibilityPromptShown = false
+                        keyboardServiceStartRetries = 0
+                        tryStartPendingKeyboardTyping()
+                    } else {
+                        tvInlineAutoStatus.text = "افتح إعدادات إمكانية الوصول لتفعيل Ofoq Keyboard Tapper عند الرغبة."
+                        try {
+                            startActivity(Intent(this@GalleryActivity, KeyboardSetupActivity::class.java))
+                        } catch (_: Exception) {
+                            showGalleryNotice("تعذر فتح إعدادات إمكانية الوصول", 2800L)
+                        }
+                    }
                 }
             })
         }
@@ -2136,6 +2211,8 @@ class GalleryActivity : AppCompatActivity() {
             .setTitle("تخصيص اسم الملف")
             .setView(layout)
             .setPositiveButton("حفظ") { _, _ ->
+                autoConfirmTask?.let { t -> autoDownloadHandler.removeCallbacks(t) }
+                autoConfirmTask = null
                 editorSaved = true
                 customPrefix = etPrefix.text.toString().trim().ifEmpty { "prefix" }
                 customStartNum = etStart.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -2147,29 +2224,71 @@ class GalleryActivity : AppCompatActivity() {
             .setNegativeButton("إلغاء", null)
             .create()
 
+        val cancelAutoConfirmOnUserEdit = View.OnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_DOWN) {
+                autoConfirmTask?.let { t ->
+                    autoDownloadHandler.removeCallbacks(t)
+                    autoConfirmTask = null
+                    tvInlineAutoStatus.text = "وضع التعديل اليدوي — اضغط «حفظ» عند الانتهاء."
+                }
+            }
+            false
+        }
+        etPrefix.setOnTouchListener(cancelAutoConfirmOnUserEdit)
+        etStart.setOnTouchListener(cancelAutoConfirmOnUserEdit)
+        cbZeroPad.setOnTouchListener(cancelAutoConfirmOnUserEdit)
+
         editor.setOnShowListener {
             activeAutoNameEditor = editor
             applyDarkDialogButtonContrast(editor)
-            editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-            etPrefix.requestFocus()
-            etPrefix.setSelection(etPrefix.text.length)
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            etPrefix.postDelayed({
-                imm?.showSoftInput(etPrefix, InputMethodManager.SHOW_IMPLICIT)
-            }, 260L)
 
             if (!autoTypedPrefix.isNullOrBlank()) {
-                etPrefix.text.clear()
-                pendingAutoKeyboardText = autoTypedPrefix
-                autoKeyboardTypingStarted = false
-                accessibilityPromptShown = false
-                keyboardServiceStartRetries = 0
-                autoDownloadHandler.postDelayed({
-                    tryStartPendingKeyboardTyping()
-                }, 900L)
+                if (accEnabledForAuto) {
+                    editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                    etPrefix.requestFocus()
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    etPrefix.postDelayed({
+                        imm?.showSoftInput(etPrefix, InputMethodManager.SHOW_IMPLICIT)
+                    }, 260L)
+                    etPrefix.text.clear()
+                    pendingAutoKeyboardText = autoTypedPrefix
+                    autoKeyboardTypingStarted = false
+                    accessibilityPromptShown = false
+                    keyboardServiceStartRetries = 0
+                    autoDownloadHandler.postDelayed({
+                        tryStartPendingKeyboardTyping()
+                    }, 900L)
+                } else {
+                    val preparedPrefix = autoTypedPrefix.replace(Regex("\\s+"), " ").trim().take(36)
+                    etPrefix.setText(preparedPrefix)
+                    etPrefix.setSelection(etPrefix.text.length)
+                    tvInlineAutoStatus.visibility = View.VISIBLE
+                    if (autoSelectAndOpenOptionsStarted) {
+                        tvInlineAutoStatus.text = "تم إدخال الاسم المقترح تلقائياً — جاري الاعتماد والمتابعة..."
+                        val task = Runnable {
+                            if (!isFinishing && !isDestroyed && editor.isShowing && !editorSaved) {
+                                editor.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick()
+                            }
+                        }
+                        autoConfirmTask = task
+                        autoDownloadHandler.postDelayed(task, humanPauseMillis(1200L, 1550L))
+                    } else {
+                        tvInlineAutoStatus.text = "تم إدخال الاسم المقترح تلقائياً. يمكنك تعديله أو الحفظ مباشرة."
+                    }
+                }
+            } else {
+                editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                etPrefix.requestFocus()
+                etPrefix.setSelection(etPrefix.text.length)
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                etPrefix.postDelayed({
+                    imm?.showSoftInput(etPrefix, InputMethodManager.SHOW_IMPLICIT)
+                }, 260L)
             }
         }
         editor.setOnDismissListener {
+            autoConfirmTask?.let { t -> autoDownloadHandler.removeCallbacks(t) }
+            autoConfirmTask = null
             if (activeAutoNameEditor === editor) activeAutoNameEditor = null
             if (!editorSaved && autoSelectAndOpenOptionsStarted && isGalleryAiAutoFlowActive()) {
                 stopGalleryAiAutoFlow()
@@ -2189,29 +2308,12 @@ class GalleryActivity : AppCompatActivity() {
         if (titleToType.isBlank() || editor == null || !editor.isShowing || autoKeyboardTypingStarted) return
 
         if (!KeyboardTapAccessibilityService.isEnabled(this)) {
-            if (!accessibilityPromptShown) {
-                accessibilityPromptShown = true
-                val accDialog = AlertDialog.Builder(this)
-                    .setTitle("السماح بالنقر الحقيقي على الكيبورد")
-                    .setMessage(
-                        "أندرويد يمنع التطبيق العادي من لمس لوحة مفاتيح النظام. لتطبيق طلبك بالنقر على كل حرف فعلياً، فعّل خدمة Ofoq Keyboard Tapper من إعدادات إمكانية الوصول. الخدمة مخصّصة لنقر أزرار الكيبورد أثناء كتابة العنوان فقط، ولا تقرأ محتوى الصفحات أو ترسل بيانات الشاشة."
-                    )
-                    .setPositiveButton("فتح إعدادات إمكانية الوصول") { _, _ ->
-                        try {
-                            startActivity(Intent(this, KeyboardSetupActivity::class.java))
-                        } catch (_: Exception) {
-                            showGalleryNotice("تعذر فتح إعدادات إمكانية الوصول", 2800L)
-                        }
-                    }
-                    .setNegativeButton("سأكتب العنوان يدوياً") { _, _ ->
-                        pendingAutoKeyboardText = ""
-                    }
-                    .create()
-                accDialog.setOnShowListener {
-                    applyDarkDialogButtonContrast(accDialog)
-                }
-                accDialog.show()
+            val fallbackPrefix = titleToType.replace(Regex("\\s+"), " ").trim().take(36)
+            pendingAutoKeyboardText = ""
+            if (fallbackPrefix.isNotBlank() && autoSelectAndOpenOptionsStarted) {
+                editor.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick()
             }
+            showGalleryNotice("فعّل Ofoq Keyboard Tapper عند الحاجة للنقر الحرفي، أو اعتمد الاسم المباشر", 2800L)
             return
         }
 
@@ -2524,10 +2626,11 @@ class GalleryActivity : AppCompatActivity() {
         content.addView(header)
 
         val hint = TextView(this).apply {
+            textDirection = View.TEXT_DIRECTION_RTL
             text = if (autoChooseNewFolder) {
-                "سيختار AI Auto «مجلد جديد» ثم ينشئ Downloads/WebImage خارج OfoqImages."
+                "سيختار \u202AAI Auto\u202C «مجلد جديد» ثم ينشئ \u202ADownloads/WebImage\u202C خارج \u202AOfoqImages\u202C."
             } else {
-                "WebImage مجلد مستقل داخل Downloads، وليس داخل OfoqImages."
+                "مجلد \u202AWebImage\u202C مستقل داخل \u202ADownloads\u202C (خارج \u202AOfoqImages\u202C)."
             }
             setTextColor(Color.parseColor("#7DD3FC"))
             textSize = 12f
@@ -2555,6 +2658,7 @@ class GalleryActivity : AppCompatActivity() {
             pathLabel: String,
             detail: String,
             highlighted: Boolean = false,
+            pathLtr: Boolean = false,
             action: () -> Unit
         ): View {
             val card = LinearLayout(this).apply {
@@ -2592,6 +2696,7 @@ class GalleryActivity : AppCompatActivity() {
             })
 
             val labelView = TextView(this).apply {
+                textDirection = View.TEXT_DIRECTION_RTL
                 text = label
                 setTextColor(Color.WHITE)
                 textSize = 15f
@@ -2604,6 +2709,7 @@ class GalleryActivity : AppCompatActivity() {
             ))
 
             val pathView = TextView(this).apply {
+                textDirection = if (pathLtr) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
                 text = pathLabel
                 setTextColor(if (highlighted) Color.parseColor("#7DD3FC") else Color.parseColor("#A7AFBF"))
                 textSize = 10.5f
@@ -2616,6 +2722,7 @@ class GalleryActivity : AppCompatActivity() {
             ))
 
             val detailView = TextView(this).apply {
+                textDirection = View.TEXT_DIRECTION_RTL
                 text = detail
                 setTextColor(if (highlighted) Color.parseColor("#67E8F9") else Color.parseColor("#8D96A8"))
                 textSize = 10f
@@ -2643,7 +2750,7 @@ class GalleryActivity : AppCompatActivity() {
         addTile(
             icon = "▧",
             label = "WebImage",
-            pathLabel = "Downloads/WebImage/اسم المجموعة",
+            pathLabel = "\u202ADownloads/WebImage\u202C\n(حسب اسم المجموعة)",
             detail = "مجلد جديد مستقل لكل عملية حفظ"
         ) {
             promptCustomFolderAndSave(targets, autoCreateWebImage = true)
@@ -2653,7 +2760,8 @@ class GalleryActivity : AppCompatActivity() {
             icon = "▣",
             label = "OfoqImages",
             pathLabel = "Downloads/OfoqImages",
-            detail = "المجلد الافتراضي"
+            detail = "المجلد الافتراضي",
+            pathLtr = true
         ) {
             if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
             runSaveToDevice(targets, ImageNetworkHelper.OFOQ_IMAGES_FOLDER)
@@ -2662,9 +2770,10 @@ class GalleryActivity : AppCompatActivity() {
         newFolderTile = addTile(
             icon = "+",
             label = "مجلد جديد",
-            pathLabel = if (autoChooseNewFolder) "Downloads/WebImage" else "داخل Downloads",
-            detail = if (autoChooseNewFolder) "سيُنشأ باسم WebImage" else "إنشاء مجلد مستقل",
-            highlighted = autoChooseNewFolder
+            pathLabel = if (autoChooseNewFolder) "Downloads/WebImage" else "داخل \u202ADownloads\u202C",
+            detail = if (autoChooseNewFolder) "سيُنشأ باسم \u202AWebImage\u202C" else "إنشاء مجلد مستقل",
+            highlighted = autoChooseNewFolder,
+            pathLtr = autoChooseNewFolder
         ) {
             val useAiAutoFolderName = autoSelectAndOpenOptionsStarted
             if (!useAiAutoFolderName && isGalleryAiAutoFlowActive()) {
@@ -2677,7 +2786,8 @@ class GalleryActivity : AppCompatActivity() {
             icon = "ZIP",
             label = "ملف ZIP",
             pathLabel = "Downloads/OfoqImages",
-            detail = "ضغط الصور في ملف واحد"
+            detail = "ضغط الصور في ملف واحد",
+            pathLtr = true
         ) {
             if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
             runSaveZip(targets)
@@ -2685,8 +2795,8 @@ class GalleryActivity : AppCompatActivity() {
 
         addTile(
             icon = "☁",
-            label = "ImgBB سحابي",
-            pathLabel = "API مباشر أو ألبوم متصفح",
+            label = "\u202AImgBB\u202C سحابي",
+            pathLabel = "\u202AAPI\u202C مباشر أو ألبوم متصفح",
             detail = "رفع فوري أو ألبوم تلقائي"
         ) {
             if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
@@ -2704,10 +2814,11 @@ class GalleryActivity : AppCompatActivity() {
         }
 
         val footer = TextView(this).apply {
+            textDirection = View.TEXT_DIRECTION_RTL
             text = if (autoChooseNewFolder) {
-                "سيضغط AI Auto على «مجلد جديد»، يحفظ الصور، ثم يفتح Freeimage لإكمال الرفع."
+                "سيضغط \u202AAI Auto\u202C على «مجلد جديد»، يحفظ الصور، ثم يفتح \u202AFreeimage\u202C لإكمال الرفع."
             } else {
-                "اختر الوجهة المطلوبة. مجلد WebImage مستقل عن OfoqImages."
+                "اختر الوجهة المطلوبة. مجلد \u202AWebImage\u202C مستقل عن \u202AOfoqImages\u202C."
             }
             setTextColor(Color.parseColor("#8993A5"))
             textSize = 11f
