@@ -13,20 +13,22 @@
     android:orientation="vertical"
     android:padding="14dp">
 
-    <!-- 2-Mode Switcher: Differentiates Pixiv Auto Folder Creation vs Deleted Cleaner -->
+    <!-- 2-Mode Switcher (Web dark pill container) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
-        android:orientation="horizontal">
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_input_dark_web"
+        android:orientation="horizontal"
+        android:padding="3dp">
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnPopupModeFolder"
             android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="6dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_active_chip"
+            android:background="@drawable/bg_options_cta_primary"
             android:minWidth="0dp"
             android:text="تحميل صور Pixiv"
             android:textAllCaps="false"
@@ -37,18 +39,18 @@
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnPopupModeClean"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_dark_chip"
+            android:background="@android:color/transparent"
             android:minWidth="0dp"
             android:text="حذف المحذوفات"
             android:textAllCaps="false"
-            android:textColor="#D4D4D8"
+            android:textColor="#A1A1AA"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Mode 1: Pixiv Auto Folder Creation + Keyboard Auto-Type + Images + Tags -->
+    <!-- Mode 1: Web-matched AI Full Automation Panel (الأتمتة الشاملة AI) -->
     <LinearLayout
         android:id="@+id/sectionPopupFolderMode"
         android:layout_width="match_parent"
@@ -65,20 +67,21 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="تحميل Pixiv التلقائي بخطوات بشرية"
+                android:text="الأتمتة الشاملة AI"
+                android:textAlignment="viewStart"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="13.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvPopupFolderStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_dark_chip"
-                android:paddingHorizontal="8dp"
+                android:background="@drawable/bg_ai_info_box"
+                android:paddingHorizontal="9dp"
                 android:paddingVertical="3dp"
-                android:text="يدوي"
-                android:textColor="#93C5FD"
+                android:text="متوقف"
+                android:textColor="#A1A1AA"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -87,35 +90,49 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_dark_chip"
+            android:background="@drawable/bg_ai_info_box"
             android:lineSpacingExtra="3dp"
-            android:padding="10dp"
-            android:text="1) يغلق نافذة التحكم وينتظر اكتمال تحميل صفحة Pixiv&#10;2) يفتح معرض التحميل ويفحص الصور المكتشفة&#10;3) يحدد كل صورة على حدة بفاصل لا يقل عن ثانيتين&#10;4) يفتح خيارات التحميل بعد اكتمال التحديد"
+            android:paddingHorizontal="11dp"
+            android:paddingVertical="9dp"
+            android:text="زر واحد يربط: تنظيف المحذوفات ← فتح زر التحميل وعرض الصور ← تحديد الكل ← خيارات التحميل (ترتيب الصور · مخصص · أصلي) ← ألبوم ImgBB ووسوم إنجليزية ← التالي."
+            android:textAlignment="viewStart"
             android:textColor="#D4D4D8"
-            android:textSize="11sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnPopupCreateFolderNow"
-            android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_active_chip"
-            android:text="إنشاء مجلد Pixiv يدوياً وحفظ الصور والوسوم الآن"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="10.5sp" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnPopupAutoFolderToggle"
             android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_ai_cta_emerald"
+            android:text="تفعيل الأتمتة الشاملة AI"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnPopupPreviewCursor"
+            android:layout_width="match_parent"
             android:layout_height="38dp"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_dark_chip"
-            android:text="تفعيل AI Auto — معرض التحميل"
+            android:background="@drawable/bg_ai_cursor_btn"
+            android:text="معاينة حركة الماوس الذكي"
             android:textAllCaps="false"
-            android:textColor="#6EE7B7"
-            android:textSize="12sp"
+            android:textColor="#BAE6FD"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnPopupCreateFolderNow"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_options_cta_primary"
+            android:text="إنشاء مجلد إنجليزي وحفظ الصور الآن"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -123,7 +140,7 @@
             android:layout_width="match_parent"
             android:layout_height="38dp"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_dark_chip"
+            android:background="@drawable/bg_options_cta_imgbb"
             android:text="تفعيل إنشاء ألبوم ImgBB تلقائياً"
             android:textAllCaps="false"
             android:textColor="#93C5FD"
@@ -135,23 +152,15 @@
             android:layout_width="match_parent"
             android:layout_height="38dp"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_dark_chip"
+            android:background="@drawable/bg_options_cta_imgbb"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/ic_folder_open_sm"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
             android:text="فتح مجلد الصور والملفات"
             android:textAllCaps="false"
-            android:textColor="#93C5FD"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnPopupPreviewCursor"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_dark_chip"
-            android:text="معاينة حركة الماوس الذكي"
-            android:textAllCaps="false"
-            android:textColor="#38BDF8"
-            android:textSize="12sp"
+            android:textColor="#E4E4E7"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 

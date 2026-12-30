@@ -2802,15 +2802,15 @@ class BrowserActivity : AppCompatActivity() {
             btnModeClean.setTextColor(if (!isFolderMode) Color.WHITE else Color.parseColor("#D4D4D8"))
 
             val autoFolderOn = AppSettingsStore.isAiAutoFolderEnabled(this)
-            tvFolderStatus.text = if (autoFolderOn) "تحميل تلقائي مفعّل" else "يدوي"
-            tvFolderStatus.setTextColor(if (autoFolderOn) Color.parseColor("#6EE7B7") else Color.parseColor("#93C5FD"))
+            tvFolderStatus.text = if (autoFolderOn) "مفعّل" else "متوقف"
+            tvFolderStatus.setTextColor(if (autoFolderOn) Color.parseColor("#6EE7B7") else Color.parseColor("#94A3B8"))
             btnAutoFolderToggle.text = if (autoFolderOn) {
-                "إيقاف AI Auto — معرض التحميل"
+                "إيقاف الأتمتة الشاملة AI"
             } else {
-                "تفعيل AI Auto — معرض التحميل"
+                "تفعيل الأتمتة الشاملة AI"
             }
-            btnAutoFolderToggle.setBackgroundResource(if (autoFolderOn) R.drawable.bg_danger_chip else R.drawable.bg_dark_chip)
-            btnAutoFolderToggle.setTextColor(if (autoFolderOn) Color.WHITE else Color.parseColor("#6EE7B7"))
+            btnAutoFolderToggle.setBackgroundResource(if (autoFolderOn) R.drawable.bg_danger_chip else R.drawable.bg_ai_cta_emerald)
+            btnAutoFolderToggle.setTextColor(Color.WHITE)
 
             val autoImgbbOn = AppSettingsStore.isAiAutoImgbbEnabled(this)
             btnAutoImgbbToggle.text = if (autoImgbbOn) {
@@ -3057,7 +3057,7 @@ class BrowserActivity : AppCompatActivity() {
                             connectTimeout = 5000
                             readTimeout = 5000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "OfoqSmart/3.1.8")
+                            setRequestProperty("User-Agent", "OfoqSmart/3.1.9")
                             setRequestProperty("Referer", "https://www.pixiv.net/")
                         }
                         try {
@@ -3084,7 +3084,7 @@ class BrowserActivity : AppCompatActivity() {
                             connectTimeout = 5000
                             readTimeout = 5000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "OfoqSmart/3.1.8")
+                            setRequestProperty("User-Agent", "OfoqSmart/3.1.9")
                         }
                         var code = try {
                             conn.responseCode
@@ -3097,7 +3097,7 @@ class BrowserActivity : AppCompatActivity() {
                                 connectTimeout = 5000
                                 readTimeout = 5000
                                 instanceFollowRedirects = true
-                                setRequestProperty("User-Agent", "OfoqSmart/3.1.8")
+                                setRequestProperty("User-Agent", "OfoqSmart/3.1.9")
                             }
                             code = try {
                                 conn.responseCode

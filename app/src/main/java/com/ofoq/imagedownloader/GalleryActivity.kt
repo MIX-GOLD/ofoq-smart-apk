@@ -33,6 +33,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -46,6 +47,7 @@ import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -2163,38 +2165,85 @@ class GalleryActivity : AppCompatActivity() {
     ) {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(44, 24, 44, 12)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(18), dp(20), dp(10))
+            background = roundedBackground("#1B1C24", 20, "#3F3F46", 1)
+        }
+        val tvTitle = TextView(this).apply {
+            text = "تخصيص اسم الملف والترقيم"
+            textSize = 15.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FFFFFF"))
+            gravity = Gravity.START
+            setPadding(0, 0, 0, dp(12))
+        }
+        val etStart = EditText(this).apply {
+            hint = "1"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            gravity = Gravity.CENTER
+            typeface = Typeface.MONOSPACE
+            setText(customStartNum.toString())
+            setTextColor(Color.parseColor("#FFFFFF"))
+            setHintTextColor(Color.parseColor("#71717A"))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = roundedBackground("#121318", 12, "#3F3F46", 1)
+        }
+        val tvNumToken = TextView(this).apply {
+            text = "+num$"
+            typeface = Typeface.MONOSPACE
+            textDirection = View.TEXT_DIRECTION_LTR
+            textSize = 13f
+            setTextColor(Color.parseColor("#E4E4E7"))
+            setPadding(dp(8), 0, dp(8), 0)
         }
         val etPrefix = EditText(this).apply {
-            hint = "بادئة اسم الملف (مثال: pixiv)"
+            hint = "prefix"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
             setText(customPrefix)
-            setTextColor(Color.parseColor("#F4F4F5"))
-            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            setHintTextColor(Color.parseColor("#71717A"))
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = roundedBackground("#0F1118", 10, "#334155", 1)
+            background = roundedBackground("#121318", 12, "#3F3F46", 1)
         }
-        val etStart = EditText(this).apply {
-            hint = "رقم البداية"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(customStartNum.toString())
-            setTextColor(Color.parseColor("#F4F4F5"))
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = roundedBackground("#0F1118", 10, "#334155", 1)
+        val topInputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            addView(etStart, LinearLayout.LayoutParams(dp(72), dp(44)))
+            addView(tvNumToken, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(etPrefix, LinearLayout.LayoutParams(0, dp(44), 1f))
         }
-        val cbZeroPad = CheckBox(this).apply {
-            text = "حشو بالأصفار (sample001.png)"
-            isChecked = customZeroPad
-            setTextColor(Color.parseColor("#E4E4E7"))
-        }
-        val btnAutoFill = Button(this).apply {
-            text = "إكمال الإدخال من عنوان الصفحة"
+        val btnAutoFill = TextView(this).apply {
+            text = "إكمال الإدخال"
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#7DD3FC"))
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = roundedBackground("#1A0EA5E9", 8, "#660EA5E9", 1)
             setOnClickListener {
                 val safe = pageTitle.replace(Regex("[^\\w\\u0600-\\u06FF]+"), " ").trim()
                 if (safe.isNotEmpty()) etPrefix.setText(safe.take(24))
             }
+        }
+        val tvPageHint = TextView(this).apply {
+            text = pageTitle.ifBlank { pageUrl }
+            textSize = 11f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor("#A1A1AA"))
+            gravity = Gravity.END
+        }
+        val autoFillRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            addView(btnAutoFill)
+            addView(tvPageHint, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+        }
+        val divider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#27272A"))
         }
         val tvLivePreview = TextView(this).apply {
             textSize = 11.5f
@@ -2202,8 +2251,14 @@ class GalleryActivity : AppCompatActivity() {
             textDirection = View.TEXT_DIRECTION_LTR
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#7DD3FC"))
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = roundedBackground("#181920", 10, "#334155", 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground("#121318", 12, "#27272A", 1)
+        }
+        val cbZeroPad = CheckBox(this).apply {
+            text = "حشو بالأصفار (sample001.png)"
+            isChecked = customZeroPad
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(Color.parseColor("#E4E4E7"))
         }
         fun refreshCustomPreview() {
             val sampleExt = if (selectedFormat == "original") {
@@ -2245,24 +2300,34 @@ class GalleryActivity : AppCompatActivity() {
         }
         refreshCustomPreview()
 
-        layout.addView(etPrefix)
-        layout.addView(etStart)
-        layout.addView(cbZeroPad)
+        layout.addView(tvTitle)
+        layout.addView(topInputRow)
+        layout.addView(autoFillRow)
+        layout.addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(10) })
         layout.addView(tvLivePreview, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8); bottomMargin = dp(8) })
+        ).apply { bottomMargin = dp(8) })
+        layout.addView(cbZeroPad, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(6)
+        })
         layout.addView(tvInlineAutoStatus, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(8) })
-        layout.addView(btnAutoFill)
 
         if (!autoTypedPrefix.isNullOrBlank()) {
-            layout.addView(Button(this).apply {
+            layout.addView(TextView(this).apply {
                 text = if (accEnabledForAuto) {
                     "إعادة النقر على مفاتيح الكيبورد"
                 } else {
                     "تفعيل نقر الكيبورد الفعلي (اختياري)"
                 }
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#BAE6FD"))
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = roundedBackground("#260EA5E9", 12, "#4D38BDF8", 1)
                 setOnClickListener {
                     autoConfirmTask?.let { t -> autoDownloadHandler.removeCallbacks(t) }
                     autoConfirmTask = null
@@ -2282,12 +2347,11 @@ class GalleryActivity : AppCompatActivity() {
                         }
                     }
                 }
-            })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
         var editorSaved = false
         val editor = AlertDialog.Builder(this)
-            .setTitle("تخصيص اسم الملف")
             .setView(layout)
             .setPositiveButton("حفظ") { _, _ ->
                 autoConfirmTask?.let { t -> autoDownloadHandler.removeCallbacks(t) }
@@ -2319,6 +2383,7 @@ class GalleryActivity : AppCompatActivity() {
 
         editor.setOnShowListener {
             activeAutoNameEditor = editor
+            editor.window?.setBackgroundDrawable(roundedBackground("#1B1C24", 20, "#3F3F46", 1))
             applyDarkDialogButtonContrast(editor)
 
             if (!autoTypedPrefix.isNullOrBlank()) {
@@ -3475,17 +3540,22 @@ class GalleryActivity : AppCompatActivity() {
             "رفع وإنشاء ألبوم في متصفح ImgBB (تلقائي)",
             "إدارة ألبومات ImgBB ($albumsCount)"
         )
-        AlertDialog.Builder(this)
+        val modeDlg = AlertDialog.Builder(this)
             .setTitle("رفع إلى ImgBB (${targets.size} صورة)")
             .setItems(choices) { _, which ->
                 when (which) {
-                    0 -> runDirectApiImgbbUpload(targets)
-                    1 -> showImgbbAlbumAndTitleDialog(targets)
+                    0 -> showImgbbAlbumAndTitleDialog(targets, useDirectApi = true)
+                    1 -> showImgbbAlbumAndTitleDialog(targets, useDirectApi = false)
                     else -> showImgbbAlbumsManagerDialog()
                 }
             }
             .setNegativeButton("إلغاء", null)
-            .show()
+            .create()
+        modeDlg.setOnShowListener {
+            modeDlg.window?.setBackgroundDrawable(roundedBackground("#1B1C24", 20, "#3F3F46", 1))
+            applyDarkDialogButtonContrast(modeDlg)
+        }
+        modeDlg.show()
     }
 
     private fun promptQuickImgbbApiKey(onSaved: () -> Unit) {
@@ -3493,6 +3563,10 @@ class GalleryActivity : AppCompatActivity() {
             hint = "أدخل مفتاح ImgBB API Key"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(ImgBBKeyStore.get(this@GalleryActivity))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            setHintTextColor(Color.parseColor("#71717A"))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground("#121318", 12, "#3F3F46", 1)
             setSelection(text.length)
         }
         val dlg = AlertDialog.Builder(this)
@@ -3503,6 +3577,8 @@ class GalleryActivity : AppCompatActivity() {
             .setNegativeButton("إلغاء", null)
             .create()
         dlg.setOnShowListener {
+            dlg.window?.setBackgroundDrawable(roundedBackground("#1B1C24", 20, "#3F3F46", 1))
+            applyDarkDialogButtonContrast(dlg)
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val key = input.text.toString().trim()
                 if (key.isBlank()) {
@@ -3518,9 +3594,16 @@ class GalleryActivity : AppCompatActivity() {
         dlg.show()
     }
 
-    private fun runDirectApiImgbbUpload(targets: List<String>) {
+    private fun runDirectApiImgbbUpload(
+        targets: List<String>,
+        selectedAlbum: ImgbbAlbumRecord? = null,
+        customTitlePrefix: String = "",
+        expirationSeconds: Int = 0
+    ) {
         if (!ImgBBUploader.isConfigured(this)) {
-            promptQuickImgbbApiKey { runDirectApiImgbbUpload(targets) }
+            promptQuickImgbbApiKey {
+                runDirectApiImgbbUpload(targets, selectedAlbum, customTitlePrefix, expirationSeconds)
+            }
             return
         }
         val deduped = ImgbbAlbumsStore.filterNotYetUploadedUrls(this, targets)
@@ -3534,10 +3617,10 @@ class GalleryActivity : AppCompatActivity() {
             ).show()
             return
         }
-        val folderTitle = ImgbbAlbumsStore.formatShortAlbumTitle(
-            aiSuggestedPixivTitle.ifBlank { pageTitle }
+        val folderTitle = selectedAlbum?.title ?: ImgbbAlbumsStore.formatShortAlbumTitle(
+            customTitlePrefix.ifBlank { aiSuggestedPixivTitle.ifBlank { pageTitle } }
         )
-        val targetAlbum = ImgbbAlbumsStore.findOrCreateAlbum(
+        val targetAlbum = selectedAlbum ?: ImgbbAlbumsStore.findOrCreateAlbum(
             this,
             folderTitle,
             ImgbbAlbumsStore.filterEnglishTagsCsv(aiSuggestedPixivTags, folderTitle, 18),
@@ -3561,8 +3644,18 @@ class GalleryActivity : AppCompatActivity() {
                         fetched.second.contains("gif", true) -> "gif"
                         else -> inferExt(url)
                     }
-                    val base = buildFormattedBaseName(url, idx)
-                    val uploadRes = ImgBBUploader.uploadBytes(this, fetched.first, "$base.$mimeExt")
+                    val cleanPrefix = customTitlePrefix.trim()
+                    val base = when {
+                        cleanPrefix.isNotEmpty() && freshTargets.size == 1 -> cleanPrefix
+                        cleanPrefix.isNotEmpty() -> "${cleanPrefix}_${idx + 1}"
+                        else -> buildFormattedBaseName(url, idx)
+                    }
+                    val uploadRes = ImgBBUploader.uploadBytes(
+                        this,
+                        fetched.first,
+                        "$base.$mimeExt",
+                        expirationSeconds
+                    )
                     if (uploadRes.success) {
                         val link = uploadRes.directUrl.ifBlank { uploadRes.displayUrl }
                         if (link.isNotBlank()) uploadedLinks.add(link)
@@ -3627,45 +3720,242 @@ class GalleryActivity : AppCompatActivity() {
         }
     }
 
-    private fun showImgbbAlbumAndTitleDialog(targets: List<String>) {
-        val albums = ImgbbAlbumsStore.getAlbums(this)
-        val albumChoices = mutableListOf("بدون ألبوم")
-        albums.forEach { albumChoices.add(it.title) }
-        albumChoices.add("+ إنشاء ألبوم ImgBB جديد")
-        albumChoices.add("إدارة الألبومات وتعديل العناوين")
+    private fun showImgbbAlbumAndTitleDialog(
+        targets: List<String>,
+        useDirectApi: Boolean = false
+    ) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_imgbb_setup)
+        dialog.window?.apply {
+            val widthPx = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+                .coerceAtMost(dp(420))
+            setLayout(widthPx, WindowManager.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.CENTER)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
 
-        val albumDialog = AlertDialog.Builder(this)
-            .setTitle("ImgBB — اختر الألبوم (${targets.size} صورة)")
-            .setItems(albumChoices.toTypedArray()) { _, which ->
-                when {
-                    which == 0 -> promptImgbbTitleAndUpload(targets, null, createRemoteAlbumAfterUpload = false)
-                    which in 1..albums.size -> promptImgbbTitleAndUpload(
-                        targets, albums[which - 1], createRemoteAlbumAfterUpload = false
-                    )
-                    which == albums.size + 1 -> promptImgbbTitleAndUpload(
-                        targets, null, createRemoteAlbumAfterUpload = true
-                    )
-                    else -> showImgbbAlbumsManagerDialog()
+        val tvTitle = dialog.findViewById<TextView>(R.id.tvImgbbModalTitle)
+        val btnClose = dialog.findViewById<ImageButton>(R.id.btnImgbbModalClose)
+        val etPrefix = dialog.findViewById<EditText>(R.id.etImgbbTitlePrefix)
+        val btnQuickNewAlbum = dialog.findViewById<TextView>(R.id.btnImgbbQuickNewAlbum)
+        val spAlbum = dialog.findViewById<Spinner>(R.id.spImgbbAlbum)
+        val rowNewAlbum = dialog.findViewById<View>(R.id.rowImgbbQuickAlbumInput)
+        val etNewAlbumName = dialog.findViewById<EditText>(R.id.etImgbbNewAlbumName)
+        val btnCreateAlbum = dialog.findViewById<Button>(R.id.btnImgbbCreateAlbumSubmit)
+        val spExpiration = dialog.findViewById<Spinner>(R.id.spImgbbExpiration)
+        val btnConfirm = dialog.findViewById<Button>(R.id.btnImgbbConfirmUpload)
+        val btnCancel = dialog.findViewById<Button>(R.id.btnImgbbCancel)
+
+        tvTitle.text = "رفع ${targets.size} صور إلى ImgBB"
+        etPrefix.setText(
+            ImgbbAlbumsStore.formatShortAlbumTitle(
+                aiSuggestedPixivTitle.ifBlank { pageTitle }
+            ).take(60)
+        )
+
+        val albumsList = ImgbbAlbumsStore.getAlbums(this).toMutableList()
+        fun makeDarkSpinnerAdapter(items: List<String>): ArrayAdapter<String> {
+            return object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val tv = super.getView(position, convertView, parent) as TextView
+                    tv.setTextColor(Color.parseColor("#FFFFFF"))
+                    tv.textSize = 12f
+                    tv.setPadding(dp(8), dp(6), dp(8), dp(6))
+                    return tv
+                }
+
+                override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val tv = super.getDropDownView(position, convertView, parent) as TextView
+                    tv.setBackgroundColor(Color.parseColor("#181920"))
+                    tv.setTextColor(Color.parseColor("#F4F4F5"))
+                    tv.textSize = 12.5f
+                    tv.setPadding(dp(14), dp(12), dp(14), dp(12))
+                    return tv
                 }
             }
-            .setNegativeButton("إلغاء", null)
-            .create()
+        }
 
-        albumDialog.setOnShowListener {
-            if (autoSelectAndOpenOptionsStarted) {
-                val createAlbumPosition = albums.size + 1
-                albumDialog.listView.postDelayed({
-                    if (albumDialog.isShowing && albumDialog.listView.count > createAlbumPosition) {
-                        albumDialog.listView.performItemClick(
-                            null,
-                            createAlbumPosition,
-                            albumDialog.listView.adapter.getItemId(createAlbumPosition)
-                        )
-                    }
-                }, 550L)
+        fun refreshAlbumSpinner(selectAlbumId: String? = null) {
+            val labels = mutableListOf("بدون ألبوم")
+            albumsList.forEach { labels.add(it.title) }
+            spAlbum.adapter = makeDarkSpinnerAdapter(labels)
+            val idx = if (!selectAlbumId.isNullOrBlank()) {
+                val found = albumsList.indexOfFirst { it.id == selectAlbumId }
+                if (found >= 0) found + 1 else 0
+            } else {
+                0
+            }
+            spAlbum.setSelection(idx)
+        }
+        refreshAlbumSpinner()
+
+        val expLabels = listOf(
+            "بدون حذف تلقائي",
+            "10 دقائق",
+            "ساعة واحدة",
+            "يوم واحد",
+            "أسبوع واحد",
+            "شهر واحد"
+        )
+        val expValues = listOf(0, 600, 3600, 86400, 604800, 2592000)
+        spExpiration.adapter = makeDarkSpinnerAdapter(expLabels)
+        spExpiration.setSelection(0)
+
+        btnQuickNewAlbum.setOnClickListener {
+            rowNewAlbum.visibility = if (rowNewAlbum.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            if (rowNewAlbum.visibility == View.VISIBLE) etNewAlbumName.requestFocus()
+        }
+
+        btnCreateAlbum.setOnClickListener {
+            val title = etNewAlbumName.text.toString().trim()
+            val created = ImgbbAlbumsStore.createAlbum(this, title)
+            if (created != null) {
+                albumsList.add(0, created)
+                refreshAlbumSpinner(created.id)
+                etNewAlbumName.text.clear()
+                rowNewAlbum.visibility = View.GONE
+                Toast.makeText(this, "تم إنشاء ألبوم: ${created.title}", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "يرجى إدخال عنوان صالح للألبوم", Toast.LENGTH_SHORT).show()
             }
         }
-        albumDialog.show()
+
+        btnClose.setOnClickListener { dialog.dismiss() }
+        btnCancel.setOnClickListener { dialog.dismiss() }
+
+        btnConfirm.setOnClickListener {
+            val customTitle = etPrefix.text.toString().trim()
+            val selAlbumPos = spAlbum.selectedItemPosition
+            val selectedAlbum = if (selAlbumPos in 1..albumsList.size) albumsList[selAlbumPos - 1] else null
+            val expSec = expValues.getOrElse(spExpiration.selectedItemPosition) { 0 }
+            dialog.dismiss()
+
+            if (useDirectApi) {
+                runDirectApiImgbbUpload(targets, selectedAlbum, customTitle, expSec)
+                return@setOnClickListener
+            }
+
+            val deduped = ImgbbAlbumsStore.filterNotYetUploadedUrls(this, targets)
+            val freshTargets = deduped.first
+            val skippedCount = deduped.second
+            if (freshTargets.isEmpty()) {
+                Toast.makeText(
+                    this,
+                    "جميع الصور المختارة ($skippedCount صورة) مرفوعة مسبقاً على ImgBB — تم منع التكرار تلقائياً",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+            val subFolder = if (selectedAlbum != null) {
+                val safeDir = selectedAlbum.title.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_").take(36).ifBlank { "ImgBB" }
+                "OfoqImages/ImgBB_$safeDir"
+            } else {
+                "OfoqImages"
+            }
+            showImgbbPrepBanner(0, freshTargets.size, "جاري تجهيز الصور للرفع إلى ImgBB (0/${freshTargets.size})...")
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Ofoq ImgBB URLs", freshTargets.joinToString("\n")))
+            worker.execute {
+                var ok = 0
+                val savedUris = mutableListOf<Uri>()
+                val savedSourceUrls = mutableListOf<String>()
+                freshTargets.forEachIndexed { idx, url ->
+                    val itemTitle = when {
+                        customTitle.isNotEmpty() && freshTargets.size == 1 -> customTitle
+                        customTitle.isNotEmpty() -> "${customTitle}_${idx + 1}"
+                        else -> buildFormattedBaseName(url, idx)
+                    }
+                    val saved = ImageNetworkHelper.saveImageToDownloadsWithUri(this, url, pageUrl, selectedFormat, itemTitle, subFolder)
+                    if (saved?.second != null) {
+                        ok++
+                        savedUris.add(saved.second!!)
+                        savedSourceUrls.add(url)
+                    }
+                    val doneNow = idx + 1
+                    runOnUiThread {
+                        showImgbbPrepBanner(
+                            doneNow,
+                            freshTargets.size,
+                            "جاري تجهيز الصور للرفع إلى ImgBB ($doneNow/${freshTargets.size})..."
+                        )
+                    }
+                }
+                runOnUiThread {
+                    hideImgbbPrepBanner()
+                    if (savedUris.isEmpty()) {
+                        Toast.makeText(
+                            this@GalleryActivity,
+                            "تعذر تجهيز أي صورة للرفع إلى ImgBB. لم يتم فتح المتصفح أو بدء إنشاء الألبوم.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@runOnUiThread
+                    }
+                    if (savedUris.size < freshTargets.size) {
+                        Toast.makeText(
+                            this@GalleryActivity,
+                            "تم تجهيز ${savedUris.size} صورة فقط من أصل ${freshTargets.size}. سيقتصر الرفع على الصور التي تم حفظها بنجاح.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    val shortTitle = ImgbbAlbumsStore.formatShortAlbumTitle(
+                        customTitle.ifBlank { selectedAlbum?.title ?: pageTitle }
+                    )
+                    val tagsCsv = ImgbbAlbumsStore.filterEnglishTagsCsv(
+                        aiSuggestedPixivTags,
+                        shortTitle,
+                        24
+                    )
+                    savePixivTagsSidecar(subFolder)
+                    val shouldCreateRemoteAlbum = selectedAlbum == null || selectedAlbum.albumUrl.isBlank()
+                    AppSessionData.pendingImgbbAlbumTitle = if (shouldCreateRemoteAlbum) shortTitle else null
+                    AppSessionData.pendingImgbbAlbumDesc = if (shouldCreateRemoteAlbum) tagsCsv else null
+                    AppSessionData.pendingImgbbImageUrls = if (shouldCreateRemoteAlbum) freshTargets.take(6) else emptyList()
+                    AppSessionData.pendingImgbbAlbumPrivacy = "public"
+                    AppSessionData.pendingImgbbBatchUris = savedUris
+                    AppSessionData.pendingImgbbSourceUrls = savedSourceUrls
+                    AppSessionData.pendingImgbbBatchFolderTitle = shortTitle
+                    AppSessionData.pendingImgbbBatchTotal = savedUris.size
+                    AppSessionData.pendingImgbbCreateAlbumAfterUpload = shouldCreateRemoteAlbum
+                    AppSessionData.pendingImgbbUploadStarted = false
+                    AppSessionData.pendingImgbbUploadFinished = false
+                    AppSessionData.pendingImgbbAlbumCreateStarted = false
+                    AppSessionData.pendingImgbbBaselineCaptured = false
+                    AppSessionData.pendingImgbbExistingImageKeys = emptyList()
+                    AppSessionData.pendingReturnPixivUrl = pageUrl
+
+                    val destUrl = if (!selectedAlbum?.albumUrl.isNullOrBlank()) {
+                        selectedAlbum!!.albumUrl
+                    } else {
+                        AppSettingsStore.getImgbbProfileUrl(this).ifBlank { "https://imgbb.com/" }
+                    }
+                    val skipMsg = if (skippedCount > 0) " (تم تخطي $skippedCount مرفوعة مسبقاً)" else ""
+                    Toast.makeText(
+                        this,
+                        "تم حفظ $ok صورة جديدة بعنوان مخصص$skipMsg — جاري فتح ImgBB",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    val intent = Intent(this, BrowserActivity::class.java).apply {
+                        putExtra(BrowserActivity.EXTRA_INITIAL_URL, destUrl)
+                        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    autoSelectAndOpenOptionsStarted = false
+                    aiAutoFilenameEditorOpened = false
+                    startActivity(intent)
+                }
+            }
+        }
+
+        dialog.setOnShowListener {
+            if (autoSelectAndOpenOptionsStarted) {
+                btnConfirm.postDelayed({
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                        btnConfirm.performClick()
+                    }
+                }, 650L)
+            }
+        }
+        dialog.show()
     }
 
     private fun promptCreateImgbbAlbumDialog(onCreated: (ImgbbAlbumRecord?) -> Unit) {
