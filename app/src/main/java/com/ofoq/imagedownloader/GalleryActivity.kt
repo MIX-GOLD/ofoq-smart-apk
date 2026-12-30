@@ -125,6 +125,7 @@ class GalleryActivity : AppCompatActivity() {
     private lateinit var tvGalleryImgbbPct: TextView
     private lateinit var pbGalleryImgbb: ProgressBar
     private lateinit var llGalleryAiTaskStrip: View
+    private lateinit var pbGalleryAiTask: ProgressBar
     private lateinit var tvGalleryAiTaskText: TextView
     private lateinit var llGalleryAiCursorWrap: View
     private lateinit var viewGalleryAiReticle: View
@@ -138,6 +139,7 @@ class GalleryActivity : AppCompatActivity() {
     private val deepRingHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newFixedThreadPool(4)
     private val autoDownloadHandler = Handler(Looper.getMainLooper())
+    private var noticeHideRunnable: Runnable? = null
 
     private var autoSelectAndOpenOptionsPending = false
     private var autoSelectAndOpenOptionsStarted = false
@@ -209,6 +211,7 @@ class GalleryActivity : AppCompatActivity() {
         tvGalleryImgbbPct = findViewById(R.id.tvGalleryImgbbPct)
         pbGalleryImgbb = findViewById(R.id.pbGalleryImgbb)
         llGalleryAiTaskStrip = findViewById(R.id.llGalleryAiTaskStrip)
+        pbGalleryAiTask = findViewById(R.id.pbGalleryAiTask)
         tvGalleryAiTaskText = findViewById(R.id.tvGalleryAiTaskText)
         llGalleryAiCursorWrap = findViewById(R.id.llGalleryAiCursorWrap)
         viewGalleryAiReticle = findViewById(R.id.viewGalleryAiReticle)
@@ -269,7 +272,7 @@ class GalleryActivity : AppCompatActivity() {
         btnDownloadSelected.setOnClickListener {
             val activeSelected = visibleImages.filter { selectedUrls.contains(it) }
             if (activeSelected.isEmpty()) {
-                Toast.makeText(this, "اختر صورة واحدة على الأقل", Toast.LENGTH_SHORT).show()
+                showGalleryNotice("اختر صورة واحدة على الأقل", 2400L)
                 return@setOnClickListener
             }
             showDownloadOptionsDialog(activeSelected)
@@ -313,6 +316,7 @@ class GalleryActivity : AppCompatActivity() {
         }
         AppSessionData.liveScanListener = null
         deepRingHandler.removeCallbacksAndMessages(null)
+        noticeHideRunnable = null
         autoDownloadHandler.removeCallbacksAndMessages(null)
         galleryAiFabAnimators.forEach { it.cancel() }
         galleryAiFabAnimators.clear()
@@ -358,11 +362,35 @@ class GalleryActivity : AppCompatActivity() {
 
     private fun showAiTaskStrip(message: String) {
         if (!::llGalleryAiTaskStrip.isInitialized) return
+        noticeHideRunnable?.let { autoDownloadHandler.removeCallbacks(it) }
+        noticeHideRunnable = null
+        if (::pbGalleryAiTask.isInitialized) pbGalleryAiTask.visibility = View.VISIBLE
         tvGalleryAiTaskText.text = message
         llGalleryAiTaskStrip.visibility = View.VISIBLE
     }
 
+    private fun showGalleryNotice(message: String, durationMs: Long = 2800L, showSpinner: Boolean = false) {
+        if (!::llGalleryAiTaskStrip.isInitialized || isFinishing || isDestroyed) return
+        noticeHideRunnable?.let { autoDownloadHandler.removeCallbacks(it) }
+        if (::pbGalleryAiTask.isInitialized) {
+            pbGalleryAiTask.visibility = if (showSpinner) View.VISIBLE else View.GONE
+        }
+        tvGalleryAiTaskText.text = message
+        llGalleryAiTaskStrip.visibility = View.VISIBLE
+        if (durationMs > 0L) {
+            val hideTask = Runnable {
+                if (!isFinishing && !isDestroyed && !humanAutoSelectionRunning && !aiAutoSaveInProgress) {
+                    hideAiTaskStrip()
+                }
+            }
+            noticeHideRunnable = hideTask
+            autoDownloadHandler.postDelayed(hideTask, durationMs)
+        }
+    }
+
     private fun hideAiTaskStrip() {
+        noticeHideRunnable?.let { autoDownloadHandler.removeCallbacks(it) }
+        noticeHideRunnable = null
         if (::llGalleryAiTaskStrip.isInitialized) llGalleryAiTaskStrip.visibility = View.GONE
         if (::llGalleryAiCursorWrap.isInitialized) {
             llGalleryAiCursorWrap.animate().cancel()
@@ -437,7 +465,7 @@ class GalleryActivity : AppCompatActivity() {
                     3 -> {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Image URL", url))
-                        Toast.makeText(this, "تم نسخ رابط الصورة", Toast.LENGTH_SHORT).show()
+                        showGalleryNotice("تم نسخ رابط الصورة", 2200L)
                     }
                     4 -> {
                         val intent = Intent(this, BrowserActivity::class.java).apply {
@@ -550,20 +578,20 @@ class GalleryActivity : AppCompatActivity() {
 
     private fun toggleGalleryAiAutoFlow() {
         if (aiAutoSaveInProgress) {
-            Toast.makeText(
-                this,
-                "جاري حفظ الصور في Downloads/WebImage؛ سيكمل AI Auto بعدها إلى Freeimage.",
-                Toast.LENGTH_LONG
-            ).show()
+            showGalleryNotice(
+                "جاري حفظ الصور؛ سيكمل AI Auto بعدها إلى Freeimage.",
+                3200L,
+                showSpinner = true
+            )
             return
         }
         if (isGalleryAiAutoFlowActive()) {
             stopGalleryAiAutoFlow()
-            Toast.makeText(this, "تم إيقاف AI Auto", Toast.LENGTH_SHORT).show()
+            showGalleryNotice("تم إيقاف AI Auto", 2200L)
             return
         }
         if (visibleImages.isEmpty() && !AppSessionData.isLiveScanning) {
-            Toast.makeText(this, "لا توجد صور جاهزة لتشغيل AI Auto.", Toast.LENGTH_SHORT).show()
+            showGalleryNotice("لا توجد صور جاهزة لتشغيل AI Auto.", 2600L)
             return
         }
 
@@ -573,7 +601,7 @@ class GalleryActivity : AppCompatActivity() {
         refreshGalleryAiAutoButton()
         maybeStartAutoSelectAndOpenOptions()
         if (AppSessionData.isLiveScanning) {
-            Toast.makeText(this, "تم تشغيل AI Auto؛ ينتظر اكتمال تحميل الصور.", Toast.LENGTH_SHORT).show()
+            showGalleryNotice("تم تشغيل AI Auto؛ ينتظر اكتمال تحميل الصور.", 3200L, showSpinner = true)
         }
     }
 
@@ -649,11 +677,10 @@ class GalleryActivity : AppCompatActivity() {
             autoSelectAndOpenOptionsStarted = false
             autoSelectAndOpenOptionsPending = false
             refreshGalleryAiAutoButton()
-            Toast.makeText(
-                this,
-                "AI Auto: لم يتم العثور على صور قابلة للتحميل في هذه الصفحة",
-                Toast.LENGTH_LONG
-            ).show()
+            showGalleryNotice(
+                "AI Auto: لم يتم العثور على صور قابلة للتحميل",
+                3200L
+            )
             return
         }
 
@@ -677,7 +704,7 @@ class GalleryActivity : AppCompatActivity() {
             val targets = filterCleanTargetsForAiAuto(mergedCandidates)
             if (targets.isEmpty()) {
                 finishGalleryAiAutoFlow()
-                Toast.makeText(this, "AI Auto: لم يتم العثور على صور أصلية بعد تنقية الإعلانات والأيقونات", Toast.LENGTH_LONG).show()
+                showGalleryNotice("AI Auto: لا توجد صور أصلية بعد تنقية الإعلانات والأيقونات", 3400L)
                 return@postDelayed
             }
 
@@ -689,13 +716,9 @@ class GalleryActivity : AppCompatActivity() {
             updateHeaderTitle()
             updateSelectionUi()
             updateStatsUi()
-            Toast.makeText(
-                this,
-                "AI Auto: تم تنقية الدفعة (" + targets.size + " صورة أصلية) وإزالة التكرار والأيقونات تلقائياً.",
-                Toast.LENGTH_LONG
-            ).show()
+            showAiTaskStrip("تنقية الدفعة: ${targets.size} صورة أصلية (تمت إزالة التكرار والأيقونات)")
 
-            tvTitle.text = "AI Auto: يفحص الصور الأصلية ويقترح عنواناً ووسوماً..."
+            tvTitle.text = "AI Auto: فحص الصور..."
             analyzePixivImageSet(targets) {
                 if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@analyzePixivImageSet
                 startHumanAutoSelection(targets)
@@ -715,22 +738,20 @@ class GalleryActivity : AppCompatActivity() {
         val completeImageSet = filterCleanTargetsForAiAuto(pixivPageImages + galleryImageUrls)
 
         if (completeImageSet.isEmpty()) {
-            Toast.makeText(this, "لم تصل أي صور من صفحة Pixiv أو معرض التحميل للتحليل", Toast.LENGTH_LONG).show()
+            showGalleryNotice("لم تصل صور للتحليل من الصفحة", 3000L)
             aiSuggestedFilenamePrefix = ""
             onComplete()
             return
         }
 
         val cloudEnabled = OpenRouterVisionAnalyzer.isConfigured(this)
-        Toast.makeText(
-            this,
+        showAiTaskStrip(
             if (cloudEnabled) {
-                "AI السحابي سيحلل الصور عبر OpenRouter المجاني على دفعات صغيرة (" + completeImageSet.size + " صورة)..."
+                "OpenRouter AI يحلل ${completeImageSet.size} صورة..."
             } else {
-                "لم يتم إعداد مفتاح OpenRouter؛ سيستخدم التطبيق التحليل المحلي الحالي."
-            },
-            Toast.LENGTH_LONG
-        ).show()
+                "تحليل محلي لـ ${completeImageSet.size} صورة (بدون مفتاح OpenRouter)"
+            }
+        )
 
         worker.execute {
             val visualResult = PixivVisualAnalyzer.analyze(
@@ -740,7 +761,8 @@ class GalleryActivity : AppCompatActivity() {
             ) { finished, total, _ ->
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        tvTitle.text = "التحليل المحلي الاحتياطي: $finished / $total"
+                        tvTitle.text = "تحليل محلي: \u202A$finished / $total\u202C"
+                        showAiTaskStrip("التحليل المحلي الاحتياطي: \u202A$finished / $total\u202C")
                     }
                 }
             }
@@ -755,7 +777,8 @@ class GalleryActivity : AppCompatActivity() {
                 ) { finished, total ->
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            tvTitle.text = "OpenRouter AI يشاهد الصور: $finished / $total"
+                            tvTitle.text = "AI سحابي: \u202A$finished / $total\u202C"
+                            showAiTaskStrip("OpenRouter AI يحلل الصور: \u202A$finished / $total\u202C")
                         }
                     }
                 }
@@ -830,24 +853,19 @@ class GalleryActivity : AppCompatActivity() {
                         "التحليل المحلي"
                     }
                     val savedSamples = cloudResult?.savedTrainingSamples ?: 0
-                    val sampleNote = if (savedSamples > 0) {
-                        ". تم حفظ $savedSamples عينة جديدة في مختبر التدريب."
-                    } else {
-                        ""
-                    }
-                    Toast.makeText(
-                        this,
-                        "اكتمل التحليل بواسطة $analysisLabel: $analyzedImageCount صورة من أصل ${visualResult.requestedCount}. عدد الوسوم: ${cleanTags.size}$sampleNote",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    val sampleNote = if (savedSamples > 0) " · +$savedSamples عينة" else ""
+                    showGalleryNotice(
+                        "اكتمل ($analysisLabel): $analyzedImageCount/${visualResult.requestedCount} · ${cleanTags.size} وسم$sampleNote",
+                        3400L,
+                        showSpinner = false
+                    )
                 } else {
                     val reason = cloudResult?.errorMessage.orEmpty()
-                    Toast.makeText(
-                        this,
-                        "تعذر تحليل الصور بصرياً. " + reason +
-                            " سيتم استخدام بيانات Pixiv فقط دون اختلاق وسوم.",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    showGalleryNotice(
+                        "تعذر التحليل البصري" + if (reason.isNotBlank()) " ($reason)" else " — سيتم استخدام بيانات Pixiv فقط",
+                        3400L,
+                        showSpinner = false
+                    )
                 }
                 onComplete()
             }
@@ -863,12 +881,8 @@ class GalleryActivity : AppCompatActivity() {
         selectedUrls.clear()
         btnSelectAll.isEnabled = false
         btnDownloadSelected.isEnabled = false
-        tvTitle.text = "AI Auto: الاستعداد لتحديد ${targets.size} صورة"
-        Toast.makeText(
-            this,
-            "AI Auto: سيتم تحديد الصور واحدة تلو الأخرى بفاصل بشري لا يقل عن ثانيتين",
-            Toast.LENGTH_LONG
-        ).show()
+        tvTitle.text = "AI Auto: جاهز (${targets.size})"
+        showAiTaskStrip("تحديد تدريجي لـ ${targets.size} صورة بفاصل بشري...")
 
         scheduleNextHumanAutoSelection(1800L)
     }
@@ -893,7 +907,8 @@ class GalleryActivity : AppCompatActivity() {
         val position = visibleImages.indexOf(imageUrl)
         if (position < 0) {
             humanAutoSelectionIndex++
-            tvTitle.text = "AI Auto: تخطي صورة غير ظاهرة $humanAutoSelectionIndex / $total"
+            tvTitle.text = "تخطي: \u202A$humanAutoSelectionIndex / $total\u202C"
+            showAiTaskStrip("تخطي صورة غير ظاهرة (\u202A$humanAutoSelectionIndex / $total\u202C)")
             scheduleNextHumanAutoSelection(2200L)
             return
         }
@@ -913,7 +928,7 @@ class GalleryActivity : AppCompatActivity() {
             }
 
             humanAutoSelectionIndex++
-            tvTitle.text = "تحديد الصور: \u202A$humanAutoSelectionIndex / $total\u202C"
+            tvTitle.text = "تحديد: \u202A$humanAutoSelectionIndex / $total\u202C"
             showAiTaskStrip("AI Auto يحدد الصور... (\u202A$humanAutoSelectionIndex / $total\u202C)")
             val humanPauseMs = 2200L + ((humanAutoSelectionIndex * 173L) % 701L)
             scheduleNextHumanAutoSelection(humanPauseMs)
@@ -931,12 +946,12 @@ class GalleryActivity : AppCompatActivity() {
         updateSelectionUi()
 
         val targets = humanAutoSelectionTargets.filter { selectedUrls.contains(it) }
-        tvTitle.text = "اكتمل تحديد ${targets.size} صورة"
-        Toast.makeText(
-            this,
-            "اكتمل التحديد البشري — ${targets.size} صورة. جاري فتح خيارات التحميل...",
-            Toast.LENGTH_LONG
-        ).show()
+        tvTitle.text = "تم التحديد: ${targets.size}"
+        showGalleryNotice(
+            "اكتمل تحديد ${targets.size} صورة — جاري فتح خيارات التحميل...",
+            2600L,
+            showSpinner = true
+        )
 
         autoDownloadHandler.postDelayed({
             if (!isFinishing && !isDestroyed && targets.isNotEmpty()) {
@@ -948,17 +963,17 @@ class GalleryActivity : AppCompatActivity() {
     private fun updateDeepScanRingUi() {
         val scanning = AppSessionData.isLiveScanning
         val pct = AppSessionData.liveScanPct.coerceIn(0, 100)
-        if (scanning) {
+        if (scanning && pct < 100) {
             deepRingHandler.removeCallbacksAndMessages(null)
             deepScanOverlay.visibility = View.VISIBLE
-            tvGalleryDeepPct.text = "% $pct"
+            tvGalleryDeepPct.text = "\u202A$pct%\u202C"
             tvGalleryDeepLabel.text = "متعمق"
         } else if (deepScanOverlay.visibility == View.VISIBLE) {
-            tvGalleryDeepPct.text = "% 100"
+            tvGalleryDeepPct.text = "\u202A100%\u202C"
             tvGalleryDeepLabel.text = "متعمق"
             deepRingHandler.postDelayed({
                 deepScanOverlay.visibility = View.GONE
-            }, 350L)
+            }, if (visibleImages.isNotEmpty()) 200L else 350L)
         } else {
             deepScanOverlay.visibility = View.GONE
         }
@@ -969,7 +984,7 @@ class GalleryActivity : AppCompatActivity() {
         rangeAnchorIndex = null
         btnRangeSelect.setColorFilter(if (rangeMode) Color.parseColor("#38BDF8") else Color.parseColor("#E4E4E7"))
         if (rangeMode) {
-            Toast.makeText(this, "وضع تحديد النطاق: اضغط أول صورة ثم آخر صورة", Toast.LENGTH_SHORT).show()
+            showGalleryNotice("وضع تحديد النطاق: اضغط أول صورة ثم آخر صورة", 2800L)
         }
         updateHeaderTitle()
     }
@@ -2850,21 +2865,20 @@ class GalleryActivity : AppCompatActivity() {
     }
 
     private fun runSaveZip(targets: List<String>) {
-        Toast.makeText(this, "جاري إنشاء ملف ZIP...", Toast.LENGTH_SHORT).show()
+        showGalleryNotice("جاري إنشاء ملف ZIP...", 0L, showSpinner = true)
         worker.execute {
             val baseNames = targets.mapIndexed { idx, url -> buildFormattedBaseName(url, idx) }
             val zipName = ImageNetworkHelper.exportZipToDownloads(this, targets, pageUrl, baseNames, "OfoqImages")
             val tagsSaved = savePixivTagsSidecar("OfoqImages")
             runOnUiThread {
                 if (zipName != null) {
-                    Toast.makeText(
-                        this,
-                        if (tagsSaved) "تم حفظ $zipName وملف الوسوم المنفصل في Downloads/OfoqImages"
+                    showGalleryNotice(
+                        if (tagsSaved) "تم حفظ $zipName وملف الوسوم في Downloads/OfoqImages"
                         else "تم حفظ $zipName في Downloads/OfoqImages",
-                        Toast.LENGTH_LONG
-                    ).show()
+                        3600L
+                    )
                 } else {
-                    Toast.makeText(this, "تعذر إنشاء ملف ZIP", Toast.LENGTH_SHORT).show()
+                    showGalleryNotice("تعذر إنشاء ملف ZIP", 3000L)
                 }
             }
         }
@@ -2954,7 +2968,6 @@ class GalleryActivity : AppCompatActivity() {
             pageUrl
         )
         showImgbbPrepBanner(0, freshTargets.size, "جاري الرفع عبر ImgBB API (0/${freshTargets.size})...")
-        Toast.makeText(this, "بدء الرفع المباشر إلى ImgBB (${freshTargets.size} صورة)...", Toast.LENGTH_SHORT).show()
 
         worker.execute {
             val uploadedLinks = mutableListOf<String>()
@@ -3138,7 +3151,6 @@ class GalleryActivity : AppCompatActivity() {
                 } else {
                     "OfoqImages"
                 }
-                Toast.makeText(this, "جاري تجهيز ${freshTargets.size} صورة جديدة وفتح ImgBB...", Toast.LENGTH_SHORT).show()
                 showImgbbPrepBanner(0, freshTargets.size, "جاري تجهيز الصور للرفع إلى ImgBB (0/${freshTargets.size})...")
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("Ofoq ImgBB URLs", freshTargets.joinToString("\n")))
@@ -3451,7 +3463,7 @@ class GalleryActivity : AppCompatActivity() {
             if (anchor == null) {
                 rangeAnchorIndex = position
                 selectedUrls.add(url)
-                Toast.makeText(this, "تم تحديد البداية — اضغط آخر صورة لتحديد النطاق", Toast.LENGTH_SHORT).show()
+                showGalleryNotice("تم تحديد البداية — اضغط آخر صورة لتحديد النطاق", 2600L)
                 adapter.notifyItemChanged(position)
             } else {
                 val start = min(anchor, position)
