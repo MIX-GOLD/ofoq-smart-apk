@@ -1,5 +1,5 @@
 name: Build OfoqSmart APK
-run-name: Build OfoqSmart v3.0.9
+run-name: Build OfoqSmart v3.0.10
 
 on:
   push:

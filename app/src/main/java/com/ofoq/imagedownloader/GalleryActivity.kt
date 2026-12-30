@@ -666,20 +666,22 @@ class GalleryActivity : AppCompatActivity() {
             priorityMode = "order"
             filenameRule = "custom"
             selectedFormat = "original"
-            removeDuplicates = false
+            hideAdsAndIcons = true
+            removeDuplicates = true
             duplicateQualityMode = "best"
-            detectedDuplicateCount = 0
-            if (swGalleryDedupe.isChecked) swGalleryDedupe.isChecked = false
 
             AppSettingsStore.setDefaultFormat(this, selectedFormat)
+            saveGalleryPrefs()
 
-            val targets = allImages.distinct()
+            val mergedCandidates = (AppSessionData.pendingPixivArtworkImageUrls + allImages).distinct()
+            val targets = filterCleanTargetsForAiAuto(mergedCandidates)
             if (targets.isEmpty()) {
                 finishGalleryAiAutoFlow()
-                Toast.makeText(this, "AI Auto: لم يتم استلام صور من فحص الصفحة", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "AI Auto: لم يتم العثور على صور أصلية بعد تنقية الإعلانات والأيقونات", Toast.LENGTH_LONG).show()
                 return@postDelayed
             }
 
+            rebuildVisibleList()
             visibleImages = targets
             selectedUrls.clear()
             adapter.notifyDataSetChanged()
@@ -689,11 +691,11 @@ class GalleryActivity : AppCompatActivity() {
             updateStatsUi()
             Toast.makeText(
                 this,
-                "AI Auto: تم تجهيز كامل دفعة الصفحة (" + targets.size + " صورة) دون فلاتر العرض أو إزالة التكرار.",
+                "AI Auto: تم تنقية الدفعة (" + targets.size + " صورة أصلية) وإزالة التكرار والأيقونات تلقائياً.",
                 Toast.LENGTH_LONG
             ).show()
 
-            tvTitle.text = "AI Auto: يفحص مجموعة الصور ويقترح عنواناً ووسوماً..."
+            tvTitle.text = "AI Auto: يفحص الصور الأصلية ويقترح عنواناً ووسوماً..."
             analyzePixivImageSet(targets) {
                 if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@analyzePixivImageSet
                 startHumanAutoSelection(targets)
@@ -710,7 +712,7 @@ class GalleryActivity : AppCompatActivity() {
         val author = AppSessionData.pendingPixivAuthor
         val pixivTags = AppSessionData.pendingPixivOriginalTags
         val pixivPageImages = AppSessionData.pendingPixivArtworkImageUrls
-        val completeImageSet = (pixivPageImages + galleryImageUrls).distinct()
+        val completeImageSet = filterCleanTargetsForAiAuto(pixivPageImages + galleryImageUrls)
 
         if (completeImageSet.isEmpty()) {
             Toast.makeText(this, "لم تصل أي صور من صفحة Pixiv أو معرض التحميل للتحليل", Toast.LENGTH_LONG).show()
@@ -1031,7 +1033,7 @@ class GalleryActivity : AppCompatActivity() {
 
     private fun isLikelyAdOrIcon(url: String): Boolean {
         val low = url.lowercase(Locale.US)
-        if (Regex("doubleclick|googlesyndication|adservice|adsystem|banner|adsense|sponsor|tracking|pixel|beacon|spacer|favicon|sprite|emoji|avatar_icon|badge_|logo_small|/ads/").containsMatchIn(low)) {
+        if (Regex("doubleclick|googlesyndication|adservice|adsystem|banner|adsense|sponsor|tracking|pixel|beacon|spacer|favicon|sprite|emoji|avatar_icon|badge_|logo_small|logo_|icon_|sticker|/stamp|/ads/|embed\\.pixiv\\.net|s\\.pximg\\.net|/common/images/|/user-profile/|source\\.pixiv\\.net").containsMatchIn(low)) {
             return true
         }
         val dims = dimensionsMap[url]
@@ -1043,6 +1045,26 @@ class GalleryActivity : AppCompatActivity() {
             if (minSide > 0 && maxSide.toDouble() / minSide.toDouble() > 5.5 && minSide <= 130) return true
         }
         return false
+    }
+
+    private fun filterCleanTargetsForAiAuto(rawUrls: List<String>): List<String> {
+        val unique = rawUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (unique.isEmpty()) return emptyList()
+        val isPixivArtworkPage = pageUrl.contains("pixiv.net", ignoreCase = true) &&
+            Regex("/artworks/\\d+", RegexOption.IGNORE_CASE).containsMatchIn(pageUrl)
+
+        val artworkOnly = if (isPixivArtworkPage) {
+            val strict = unique.filter { isPixivArtworkImageUrl(it) }
+            if (strict.isNotEmpty()) strict else unique
+        } else {
+            unique
+        }
+
+        val noJunk = artworkOnly.filterNot { isLikelyAdOrIcon(it) }
+        val pool = if (noJunk.isNotEmpty()) noJunk else artworkOnly
+        val (deduped, removedCount) = deduplicateUrls(pool, "best")
+        detectedDuplicateCount = removedCount
+        return if (deduped.isNotEmpty()) deduped else pool
     }
 
     private fun extractUrlHost(url: String): String {
