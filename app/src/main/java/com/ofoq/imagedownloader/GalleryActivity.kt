@@ -114,6 +114,8 @@ class GalleryActivity : AppCompatActivity() {
     private lateinit var btnGalleryDedupeBest: Button
     private lateinit var btnGalleryDedupeLowest: Button
     private lateinit var tvTitle: TextView
+    private lateinit var llGalleryStatsStrip: View
+    private lateinit var viewGalleryStatsDivider: View
     private lateinit var tvStats: TextView
     private lateinit var tvRetryFailed: TextView
     private lateinit var deepScanOverlay: View
@@ -192,6 +194,8 @@ class GalleryActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.btnGalleryBack).setOnClickListener { finish() }
         tvTitle = findViewById(R.id.tvGalleryTitle)
+        llGalleryStatsStrip = findViewById(R.id.llGalleryStatsStrip)
+        viewGalleryStatsDivider = findViewById(R.id.viewGalleryStatsDivider)
         tvStats = findViewById(R.id.tvGalleryStats)
         tvRetryFailed = findViewById(R.id.tvRetryFailed)
         btnDownloadSelected = findViewById(R.id.btnDownloadSelected)
@@ -476,15 +480,16 @@ class GalleryActivity : AppCompatActivity() {
             )
             val lw = tvGalleryAiCursorLabel.measuredWidth.toFloat()
             val lh = tvGalleryAiCursorLabel.measuredHeight.toFloat()
-            val gap = 6f * density
-            val placeLeft = targetCenterX > parent.width / 2f
-            val lx = if (placeLeft) {
-                (tx - lw - gap).coerceIn(6f * density, (parent.width - lw - 6f * density).coerceAtLeast(6f * density))
+            val gap = 8f * density
+            val lx = (targetCenterX - lw / 2f)
+                .coerceIn(8f * density, (parent.width - lw - 8f * density).coerceAtLeast(8f * density))
+            val belowY = ty + cursorSize + gap
+            val fitsBelow = (belowY + lh) <= (parent.height - 8f * density)
+            val ly = if (fitsBelow) {
+                belowY
             } else {
-                (tx + cursorSize + gap).coerceIn(6f * density, (parent.width - lw - 6f * density).coerceAtLeast(6f * density))
+                (ty - lh - gap).coerceIn(8f * density, (parent.height - lh - 8f * density).coerceAtLeast(8f * density))
             }
-            val ly = (targetCenterY - lh / 2f)
-                .coerceIn(6f * density, (parent.height - lh - 6f * density).coerceAtLeast(6f * density))
             if (tvGalleryAiCursorLabel.visibility != View.VISIBLE) {
                 tvGalleryAiCursorLabel.x = lx
                 tvGalleryAiCursorLabel.y = ly
@@ -1192,9 +1197,11 @@ class GalleryActivity : AppCompatActivity() {
             tvGalleryDeepLabel.text = "متعمق"
             deepRingHandler.postDelayed({
                 deepScanOverlay.visibility = View.GONE
+                updateStatsUi()
             }, if (visibleImages.isNotEmpty()) 200L else 350L)
         } else {
             deepScanOverlay.visibility = View.GONE
+            updateStatsUi()
         }
     }
 
@@ -1224,6 +1231,17 @@ class GalleryActivity : AppCompatActivity() {
             tvRetryFailed.text = "إعادة محاولة ${failedUrls.size} فاشلة"
         } else {
             tvRetryFailed.visibility = View.GONE
+        }
+        val stillLoading = allImages.isEmpty() ||
+            (loadedUrls.size + failedUrls.size) < allImages.size ||
+            AppSessionData.isLiveScanning
+        val showStrip = stillLoading || failedUrls.isNotEmpty() ||
+            (this::deepScanOverlay.isInitialized && deepScanOverlay.visibility == View.VISIBLE)
+        if (::llGalleryStatsStrip.isInitialized) {
+            llGalleryStatsStrip.visibility = if (showStrip) View.VISIBLE else View.GONE
+        }
+        if (::viewGalleryStatsDivider.isInitialized) {
+            viewGalleryStatsDivider.visibility = if (showStrip) View.VISIBLE else View.GONE
         }
     }
 
@@ -4019,12 +4037,10 @@ class GalleryActivity : AppCompatActivity() {
             holder.boundUrl = url
             holder.ivThumb.setImageDrawable(null)
             val cachedDims = dimensionsMap[url]
-            val cachedSize = sizeBytesMap[url] ?: 0
             val fmtLabel = formatMap[url]?.takeIf { it.isNotBlank() } ?: inferExt(url).uppercase(Locale.US)
-            val sizeLabel = formatSizeBytes(cachedSize)
             holder.tvDim.text = if (cachedDims != null) "${cachedDims.first} × ${cachedDims.second}" else "..."
-            holder.tvTypeSize.text = if (sizeLabel.isNotEmpty()) "$fmtLabel - $sizeLabel" else fmtLabel
-            holder.tvOrderNo.text = "No. ${originalIndexMap[url] ?: (position + 1)}"
+            holder.tvTypeSize.text = fmtLabel
+            holder.tvOrderNo.visibility = View.GONE
             applyCardThumbSizing(holder, url)
 
             val isSel = selectedUrls.contains(url)
@@ -4078,10 +4094,9 @@ class GalleryActivity : AppCompatActivity() {
                     }
 
                     val realFmt = meta.formatLabel.ifBlank { inferExt(url).uppercase(Locale.US) }
-                    val realSize = formatSizeBytes(meta.sizeBytes)
                     holder.ivThumb.setImageBitmap(bmp)
                     holder.tvDim.text = "$trueW × $trueH"
-                    holder.tvTypeSize.text = if (realSize.isNotEmpty()) "$realFmt - $realSize" else realFmt
+                    holder.tvTypeSize.text = realFmt
                     applyCardThumbSizing(holder, url)
                 } else {
                     failedUrls.add(url)

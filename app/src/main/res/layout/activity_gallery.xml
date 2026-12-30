@@ -71,17 +71,18 @@
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#222633" />
+        android:background="#27272A" />
 
-    <!-- Sub Status Strip -->
+    <!-- Sub Status Strip (auto-collapses cleanly when all images load with zero failures, matching Web) -->
     <LinearLayout
+        android:id="@+id/llGalleryStatsStrip"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#0F1118"
+        android:background="#0B0D13"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="7dp">
+        android:paddingVertical="6dp">
 
         <TextView
             android:id="@+id/tvGalleryStats"
@@ -91,7 +92,7 @@
             android:text="تم تحميل 0 من 0 صورة"
             android:textAlignment="viewStart"
             android:textColor="#A1A1AA"
-            android:textSize="12sp" />
+            android:textSize="11.5sp" />
 
         <LinearLayout
             android:id="@+id/deepScanOverlay"
@@ -149,9 +150,10 @@
     </LinearLayout>
 
     <View
+        android:id="@+id/viewGalleryStatsDivider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#1E2230" />
+        android:background="#27272A" />
 
     <!-- Duplicate Removal Quick Toggle Bar matching web screenshot -->
     <LinearLayout
@@ -387,13 +389,13 @@
             android:focusable="false"
             android:importantForAccessibility="no"
             android:maxLines="1"
-            android:maxWidth="190dp"
-            android:paddingHorizontal="9dp"
-            android:paddingVertical="4dp"
+            android:maxWidth="240dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="5dp"
             android:text="اختيار · AI Auto"
             android:textColor="#F4F4F5"
             android:textDirection="rtl"
-            android:textSize="10.5sp"
+            android:textSize="11sp"
             android:textStyle="bold"
             android:visibility="gone" />
     </FrameLayout>
@@ -401,48 +403,48 @@
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#1F2433" />
+        android:background="#27272A" />
 
-    <!-- Compact Non-Overlapping Android Utility Strip (keeps AI Auto, Tags, ZIP accessible without covering photos) -->
+    <!-- Sleek Micro Utility Strip (keeps AI Auto, Tags, ZIP 1-tap accessible while preserving clean 2-button Web footer) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#11131B"
+        android:background="#0E1016"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp">
+        android:paddingVertical="5dp">
 
         <TextView
             android:id="@+id/btnGalleryAiAuto"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:layout_marginEnd="8dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/bg_ai_auto_pill"
             android:clickable="true"
             android:contentDescription="تشغيل AI Auto"
             android:focusable="true"
             android:gravity="center"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="AI AUTO"
             android:textColor="#E0F2FE"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnAiTags"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:layout_marginEnd="8dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/bg_ai_tags_pill"
             android:clickable="true"
             android:contentDescription="عرض الوسوم التي استخرجها الذكاء الاصطناعي"
             android:focusable="true"
             android:gravity="center"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="TAGS"
             android:textColor="#CCFBF1"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -454,14 +456,14 @@
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnDownloadZip"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="26dp"
             android:background="@drawable/bg_gallery_footer_btn"
             android:minWidth="0dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="ZIP"
             android:textAllCaps="false"
             android:textColor="#E4E4E7"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -470,14 +472,14 @@
         android:layout_height="1dp"
         android:background="#27272A" />
 
-    <!-- Bottom Action Bar matching web screenshot exactly: إلغاء الكل (Right) + خيارات التحميل (Left) -->
+    <!-- Bottom Action Bar matching Web: 2 balanced buttons (تحديد الكل + خيارات التحميل pill gradient) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="#181920"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="14dp"
         android:paddingVertical="10dp">
 
         <androidx.appcompat.widget.AppCompatButton
@@ -489,11 +491,11 @@
             android:drawablePadding="6dp"
             android:drawableStart="@drawable/ic_select_all_checks"
             android:minWidth="0dp"
-            android:paddingHorizontal="14dp"
+            android:paddingHorizontal="16dp"
             android:text="تحديد الكل"
             android:textAllCaps="false"
             android:textColor="#F4F4F5"
-            android:textSize="12sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -501,11 +503,11 @@
             android:layout_width="0dp"
             android:layout_height="46dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_gradient_download"
+            android:background="@drawable/bg_save_cta_pill"
             android:drawablePadding="8dp"
             android:drawableStart="@drawable/ic_download"
             android:gravity="center"
-            android:paddingHorizontal="14dp"
+            android:paddingHorizontal="16dp"
             android:text="خيارات التحميل (0)"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
