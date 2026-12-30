@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ofoq_bg">#0B0D13</color>
-    <color name="ofoq_surface">#12141C</color>
-    <color name="ofoq_card">#1B1F2C</color>
+    <color name="ofoq_surface">#181920</color>
+    <color name="ofoq_footer">#14151B</color>
+    <color name="ofoq_card">#23252F</color>
+    <color name="ofoq_card_selected">#660B4F6C</color>
+    <color name="ofoq_input">#121318</color>
+    <color name="ofoq_border">#27272A</color>
+    <color name="ofoq_border_subtle">#3F3F46</color>
     <color name="ofoq_primary">#2563EB</color>
-    <color name="ofoq_accent">#38BDF8</color>
+    <color name="ofoq_cyan">#0891B2</color>
+    <color name="ofoq_accent">#0EA5E9</color>
+    <color name="ofoq_sky">#38BDF8</color>
+    <color name="ofoq_purple">#C084FC</color>
     <color name="ofoq_text">#F4F4F5</color>
-    <color name="ofoq_muted">#94A3B8</color>
+    <color name="ofoq_muted">#A1A1AA</color>
 </resources>

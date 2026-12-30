@@ -1,6 +1,6 @@
-# OfoqSmart (أفق الذكي) — Android APK v3.1.5 Handoff Prompt
+# OfoqSmart (أفق الذكي) — Android APK v3.1.6 Handoff Prompt
 أنت مطوّر أندرويد خبير (Kotlin + Gradle + WebView + GitHub Actions) ومصمم واجهات محمول داكنة.
-المشروع الحالي هو **OfoqSmart (أفق الذكي)** — الإصدار **v3.1.5 (versionCode 3000+)** لمستودع GitHub جديد باسم `ofoq-smart-apk`.
+المشروع الحالي هو **OfoqSmart (أفق الذكي)** — الإصدار **v3.1.6 (versionCode 3000+)** لمستودع GitHub جديد باسم `ofoq-smart-apk`.
 
 ## الهدف
 استلام مشروع الأندرويد داخل ملف `OfoqSmart-Android.zip` (أو داخل المستودع مباشرة)، وفهم بنيته بالكامل دون حذف أي ميزة موجودة، ثم تطويره أو إصلاحه وبناء ملف APK حقيقي عبر GitHub Actions.
@@ -8,12 +8,12 @@
 ## معلومات المشروع الأساسية (لا تغيّرها عشوائياً)
 - **اسم التطبيق الظاهر:** أفق للصور / OfoqSmart
 - **اسم المستودع الجديد على GitHub:** `ofoq-smart-apk`
-- **الإصدار الحالي:** `versionName = System.getenv("OFOQ_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "3.1.5"` | `versionCode = 3000 + GITHUB_RUN_NUMBER`
+- **الإصدار الحالي:** `versionName = System.getenv("OFOQ_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "3.1.6"` | `versionCode = 3000 + GITHUB_RUN_NUMBER`
 - **معرف الحزمة (applicationId / namespace):** `com.ofoq.imagedownloader`
   - ملاحظة: حافظ عليه كما هو إن كنت تريد التحديث فوق النسخة السابقة دون فقدان البيانات والكوكيز، أو أضف `applicationIdSuffix = ".v3"` في `build.gradle.kts` فقط إذا طلب المستخدم تثبيته كتطبيق منفصل بجانب النسخة القديمة.
 - **مفتاح التوقيع:** يجب استخدام مفاتيح Repository Secrets الأربعة الدائمة فقط (`OFOQ_KEYSTORE_BASE64`, `OFOQ_KEYSTORE_PASSWORD`, `OFOQ_KEY_ALIAS`, `OFOQ_KEY_PASSWORD`). يفشل البناء إذا كان أي منها مفقودًا؛ لا تستخدم debug keystore أو cache كبديل.
 - **SDK / Build:** `compileSdk = 34`, `targetSdk = 34`, `minSdk = 24`, JDK 17, Gradle 8.7.
-- **ملف البناء التلقائي:** `.github/workflows/build-apk.yml` (يُنتج `OfoqSmart-v3.1.5.apk` داخل Artifact باسم `OfoqSmart-APK`).
+- **ملف البناء التلقائي:** `.github/workflows/build-apk.yml` (يُنتج `OfoqSmart-v3.1.6.apk` داخل Artifact باسم `OfoqSmart-APK`).
 
 ## أهم المكونات الموجودة حالياً (ممنوع حذفها أو تبسيطها)
 1. **BrowserActivity.kt** — متصفح WebView داكن متكامل (شريط عنوان كبسولي علوي، شريط سفلي يضم زر التحميل الأزرق، تلقائي AI، مجلد الصور، ImgBB، الحماية، الرئيسية، أمام/رجوع، شريط تبويبات دائرية ومجموعات عبر `BrowserTabsStore`).

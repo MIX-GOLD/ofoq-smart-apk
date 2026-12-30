@@ -36,6 +36,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -64,6 +65,7 @@ import kotlin.math.min
 class GalleryActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_AUTO_SELECT_AND_OPEN_OPTIONS = "extra_auto_select_and_open_options"
+        private const val REQUEST_CODE_SD_TREE = 4096
     }
 
     private val selectedUrls = linkedSetOf<String>()
@@ -165,6 +167,9 @@ class GalleryActivity : AppCompatActivity() {
     private var autoKeyboardTypingStarted = false
     private var accessibilityPromptShown = false
     private var keyboardServiceStartRetries = 0
+    private var pendingSdCardTargets: List<String> = emptyList()
+    private var incognitoSaveEnabled = false
+    private var lastSelectedSaveTarget = "WebImage"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -305,6 +310,27 @@ class GalleryActivity : AppCompatActivity() {
     override fun onPause() {
         saveGalleryPrefs()
         super.onPause()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CODE_SD_TREE && resultCode == RESULT_OK) {
+            val treeUri = data?.data ?: return
+            try {
+                val flags = (data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                contentResolver.takePersistableUriPermission(treeUri, flags)
+            } catch (_: Exception) {
+            }
+            val targets = pendingSdCardTargets.toList()
+            pendingSdCardTargets = emptyList()
+            if (targets.isNotEmpty()) {
+                runSaveToTreeUri(treeUri, targets, incognitoSaveEnabled)
+            }
+        } else if (requestCode == REQUEST_CODE_SD_TREE) {
+            pendingSdCardTargets = emptyList()
+            showGalleryNotice("تم إلغاء اختيار مسار بطاقة SD", 2200L)
+        }
     }
 
     override fun onDestroy() {
@@ -2568,271 +2594,404 @@ class GalleryActivity : AppCompatActivity() {
         if (targets.isEmpty()) return
 
         val autoChooseNewFolder = autoSelectAndOpenOptionsStarted
-        val dialog = Dialog(this)
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            setPadding(0, 0, 0, dp(12))
-        }
+        var activeTargetId = if (autoChooseNewFolder) "NewFolder" else lastSelectedSaveTarget
+        var customFolderDraft = if (autoChooseNewFolder) buildWebImageBatchFolderName(targets) else "MyCollection"
 
-        val content = LinearLayout(this).apply {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(18), dp(18), dp(18), dp(16))
-            background = roundedBackground("#171923", 26, "#303746", 1)
+            setBackgroundResource(R.drawable.bg_save_sheet_surface)
         }
 
-        val handle = View(this).apply {
-            background = roundedBackground("#26B6D4", 4)
+        // Top Bar matching Web SaveFolderSheet: Right (EyeOff + Help), Center (sky pill handle), Left (Back arrow)
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(12))
         }
-        content.addView(handle, LinearLayout.LayoutParams(dp(42), dp(4)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(16)
-        })
 
-        val header = LinearLayout(this).apply {
+        val rightControls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val titleColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val titleView = TextView(this).apply {
-            text = "مجلد الحفظ"
-            setTextColor(Color.WHITE)
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val subtitle = TextView(this).apply {
-            text = "اختر مكان حفظ ${targets.size} صورة"
-            setTextColor(Color.parseColor("#A7AFBF"))
-            textSize = 12f
-            setPadding(0, dp(4), 0, 0)
-        }
-        titleColumn.addView(titleView)
-        titleColumn.addView(subtitle)
-        header.addView(titleColumn)
 
-        val countBadge = TextView(this).apply {
-            text = targets.size.toString()
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            background = roundedBackground("#26374B", 18, "#3A708A", 1)
+        val btnIncognito = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_eye_off)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            contentDescription = "حفظ بدون تسجيل في السجل"
         }
-        header.addView(countBadge, LinearLayout.LayoutParams(dp(42), dp(38)))
-        content.addView(header)
-
-        val hint = TextView(this).apply {
-            textDirection = View.TEXT_DIRECTION_RTL
-            text = if (autoChooseNewFolder) {
-                "سيختار \u202AAI Auto\u202C «مجلد جديد» ثم ينشئ \u202ADownloads/WebImage\u202C خارج \u202AOfoqImages\u202C."
+        fun refreshIncognitoBtn() {
+            btnIncognito.background = if (incognitoSaveEnabled) {
+                roundedBackground("#33A855F7", 20, "#C084FC", 1)
             } else {
-                "مجلد \u202AWebImage\u202C مستقل داخل \u202ADownloads\u202C (خارج \u202AOfoqImages\u202C)."
+                roundedBackground("#22242E", 20, "#3F3F46", 1)
             }
-            setTextColor(Color.parseColor("#7DD3FC"))
-            textSize = 12f
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = roundedBackground("#10232D", 12, "#24566A", 1)
+            btnIncognito.setColorFilter(Color.parseColor(if (incognitoSaveEnabled) "#D8B4FE" else "#D4D4D8"))
         }
-        content.addView(hint, LinearLayout.LayoutParams(
+        refreshIncognitoBtn()
+        btnIncognito.setOnClickListener {
+            incognitoSaveEnabled = !incognitoSaveEnabled
+            refreshIncognitoBtn()
+            showGalleryNotice(
+                if (incognitoSaveEnabled) "وضع الحفظ الخفي مفعّل (بدون سجل)" else "تم تعطيل وضع الحفظ الخفي",
+                2000L
+            )
+        }
+        rightControls.addView(btnIncognito, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+            marginEnd = dp(8)
+        })
+
+        val helpBox = TextView(this).apply {
+            textDirection = View.TEXT_DIRECTION_RTL
+            text = "اختر وجهة الحفظ ثم اضغط «تنزيل وحفظ الصور». مجلد \u202AWebImage\u202C مستقل داخل \u202ADownloads\u202C، و«\u202ADownload\u202C» يحفظ مباشرة في جذر التنزيلات، و«بطاقة \u202ASD\u202C» تفتح منتقي المجلدات الرسمي."
+            setTextColor(Color.parseColor("#D4D4D8"))
+            textSize = 11.5f
+            setLineSpacing(dp(2).toFloat(), 1.15f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground("#121318", 12, "#3F3F46", 1)
+            visibility = View.GONE
+        }
+
+        val btnHelp = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_help_circle)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = roundedBackground("#00000000", 18)
+            contentDescription = "مساعدة حول مجلدات الحفظ"
+            setOnClickListener {
+                helpBox.visibility = if (helpBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        }
+        rightControls.addView(btnHelp, LinearLayout.LayoutParams(dp(36), dp(36)))
+
+        val handleWrap = FrameLayout(this)
+        val handle = View(this).apply {
+            background = roundedBackground("#990369A1", 4)
+        }
+        handleWrap.addView(handle, FrameLayout.LayoutParams(dp(40), dp(6), Gravity.CENTER))
+
+        val btnBack = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_arrow_left)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = roundedBackground("#00000000", 10)
+            contentDescription = "رجوع"
+            setOnClickListener {
+                dialog.dismiss()
+                if (autoChooseNewFolder && isGalleryAiAutoFlowActive()) {
+                    stopGalleryAiAutoFlow()
+                }
+            }
+        }
+
+        topBar.addView(rightControls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        topBar.addView(handleWrap, LinearLayout.LayoutParams(0, dp(24), 1f))
+        topBar.addView(btnBack, LinearLayout.LayoutParams(dp(36), dp(36)))
+        root.addView(topBar)
+
+        val topDivider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#27272A"))
+        }
+        root.addView(topDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = false
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+        }
+        body.addView(helpBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(14); bottomMargin = dp(12) })
+        ).apply { bottomMargin = dp(12) })
 
         val grid = GridLayout(this).apply {
-            columnCount = 2
-            rowCount = 3
+            columnCount = 3
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             useDefaultMargins = false
         }
-        content.addView(grid, LinearLayout.LayoutParams(
+        body.addView(grid, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
-        lateinit var newFolderTile: View
-        fun addTile(
-            icon: String,
-            label: String,
-            pathLabel: String,
-            detail: String,
-            highlighted: Boolean = false,
-            pathLtr: Boolean = false,
-            action: () -> Unit
-        ): View {
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
+        val newFolderBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(12))
+            background = roundedBackground("#121318", 12, "#3F3F46", 1)
+            visibility = if (activeTargetId == "NewFolder") View.VISIBLE else View.GONE
+        }
+        val newFolderLabel = TextView(this).apply {
+            text = "اسم المجلد الجديد:"
+            setTextColor(Color.parseColor("#D4D4D8"))
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            textDirection = View.TEXT_DIRECTION_RTL
+        }
+        val etNewFolder = EditText(this).apply {
+            hint = "مثال: Pixiv_Collection"
+            setText(customFolderDraft)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#71717A"))
+            textSize = 13f
+            isSingleLine = true
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground("#1C1E26", 8, "#3F3F46", 1)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    customFolderDraft = s?.toString().orEmpty()
+                }
+            })
+        }
+        newFolderBox.addView(newFolderLabel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(6) })
+        newFolderBox.addView(etNewFolder, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+        ))
+        body.addView(newFolderBox, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
+
+        scroll.addView(body)
+        root.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        data class SaveCardRefs(
+            val id: String,
+            val container: FrameLayout,
+            val checkBadge: FrameLayout,
+            val labelView: TextView
+        )
+        val cardRefs = mutableListOf<SaveCardRefs>()
+
+        fun refreshCardSelection() {
+            cardRefs.forEach { ref ->
+                val isSelected = ref.id == activeTargetId
+                ref.container.setBackgroundResource(
+                    if (isSelected) R.drawable.bg_save_card_selected else R.drawable.bg_save_card_default
+                )
+                ref.checkBadge.visibility = if (isSelected) View.VISIBLE else View.GONE
+                ref.labelView.setTextColor(Color.parseColor(if (isSelected) "#FFFFFF" else "#E4E4E7"))
+            }
+            newFolderBox.visibility = if (activeTargetId == "NewFolder") View.VISIBLE else View.GONE
+        }
+
+        // Exact Web order (RTL row by row):
+        // Row 1: WebImage (pinned), بطاقة SD, مجلد جديد
+        // Row 2: Download (pinned), ملف ZIP, ImgBB سحابي
+        // Row 3: OfoqImages, مشاركة
+        data class SaveOptionSpec(
+            val id: String,
+            val label: String,
+            val iconRes: Int,
+            val pinned: Boolean = false,
+            val iconTint: String? = null
+        )
+        val optionSpecs = listOf(
+            SaveOptionSpec("WebImage", "WebImage", R.drawable.ic_folder_open, pinned = true),
+            SaveOptionSpec("SDCard", "بطاقة SD", R.drawable.ic_sd_card),
+            SaveOptionSpec("NewFolder", "مجلد جديد", R.drawable.ic_folder_plus),
+            SaveOptionSpec("Download", "Download", R.drawable.ic_download, pinned = true),
+            SaveOptionSpec("ZipArchive", "ملف ZIP", R.drawable.ic_file_archive),
+            SaveOptionSpec("ImgBB", "ImgBB سحابي", R.drawable.ic_upload_cloud, iconTint = "#38BDF8"),
+            SaveOptionSpec("OfoqImages", "OfoqImages", R.drawable.ic_folder_ofoq),
+            SaveOptionSpec("Share", "مشاركة", R.drawable.ic_share)
+        )
+
+        optionSpecs.forEachIndexed { index, spec ->
+            val card = FrameLayout(this).apply {
                 isClickable = true
                 isFocusable = true
-                setPadding(dp(10), dp(12), dp(10), dp(10))
-                background = roundedBackground(
-                    if (highlighted) "#102B38" else "#20232D",
-                    18,
-                    if (highlighted) "#19B6D2" else "#363C4A",
-                    if (highlighted) 2 else 1
-                )
-                setOnClickListener {
-                    dialog.dismiss()
-                    action()
+                setBackgroundResource(R.drawable.bg_save_card_default)
+            }
+
+            val inner = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(14), dp(8), dp(12))
+            }
+            val iconView = ImageView(this).apply {
+                setImageResource(spec.iconRes)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                if (!spec.iconTint.isNullOrBlank()) {
+                    setColorFilter(Color.parseColor(spec.iconTint))
+                } else {
+                    setColorFilter(Color.parseColor("#E4E4E7"))
                 }
             }
-
-            val iconCircle = TextView(this).apply {
-                text = icon
-                gravity = Gravity.CENTER
-                setTextColor(if (highlighted) Color.parseColor("#67E8F9") else Color.parseColor("#D6E2F1"))
-                textSize = if (icon.length > 2) 18f else 26f
-                typeface = Typeface.DEFAULT_BOLD
-                background = roundedBackground(
-                    if (highlighted) "#16465A" else "#303543",
-                    17
-                )
-            }
-            card.addView(iconCircle, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
+            inner.addView(iconView, LinearLayout.LayoutParams(dp(34), dp(34)).apply {
                 bottomMargin = dp(8)
             })
-
             val labelView = TextView(this).apply {
-                textDirection = View.TEXT_DIRECTION_RTL
-                text = label
-                setTextColor(Color.WHITE)
-                textSize = 15f
+                text = spec.label
+                textSize = 11.5f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                maxLines = 1
-            }
-            card.addView(labelView, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-
-            val pathView = TextView(this).apply {
-                textDirection = if (pathLtr) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
-                text = pathLabel
-                setTextColor(if (highlighted) Color.parseColor("#7DD3FC") else Color.parseColor("#A7AFBF"))
-                textSize = 10.5f
-                gravity = Gravity.CENTER
                 maxLines = 2
-                setPadding(0, dp(4), 0, 0)
+                setTextColor(Color.parseColor("#E4E4E7"))
             }
-            card.addView(pathView, LinearLayout.LayoutParams(
+            inner.addView(labelView, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
-
-            val detailView = TextView(this).apply {
-                textDirection = View.TEXT_DIRECTION_RTL
-                text = detail
-                setTextColor(if (highlighted) Color.parseColor("#67E8F9") else Color.parseColor("#8D96A8"))
-                textSize = 10f
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(0, dp(4), 0, 0)
-            }
-            card.addView(detailView, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            card.addView(inner, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             ))
 
-            val index = grid.childCount
+            if (spec.pinned) {
+                val pinBadge = FrameLayout(this).apply {
+                    background = roundedBackground("#B318181B", 12)
+                }
+                val pinIcon = ImageView(this).apply {
+                    setImageResource(R.drawable.ic_pin)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                }
+                pinBadge.addView(pinIcon, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER))
+                card.addView(pinBadge, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.LEFT).apply {
+                    setMargins(dp(7), dp(7), dp(7), dp(7))
+                })
+            }
+
+            val checkBadge = FrameLayout(this).apply {
+                background = roundedBackground("#0EA5E9", 10)
+                visibility = View.GONE
+            }
+            val checkIcon = ImageView(this).apply {
+                setImageResource(R.drawable.ic_check_dark)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+            }
+            checkBadge.addView(checkIcon, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER))
+            card.addView(checkBadge, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP or Gravity.RIGHT).apply {
+                setMargins(dp(7), dp(7), dp(7), dp(7))
+            })
+
+            card.setOnClickListener {
+                activeTargetId = spec.id
+                lastSelectedSaveTarget = spec.id
+                refreshCardSelection()
+            }
+
+            cardRefs.add(SaveCardRefs(spec.id, card, checkBadge, labelView))
+
             val lp = GridLayout.LayoutParams(
-                GridLayout.spec(index / 2, 1f),
-                GridLayout.spec(index % 2, 1f)
+                GridLayout.spec(index / 3, 1f),
+                GridLayout.spec(index % 3, 1f)
             ).apply {
                 width = 0
-                height = dp(150)
+                height = dp(104)
                 setMargins(dp(5), dp(5), dp(5), dp(5))
             }
             grid.addView(card, lp)
-            return card
+        }
+        refreshCardSelection()
+
+        // Bottom Footer Bar matching Web (#14151B + #27272A top divider + gradient pill CTA)
+        val footerDivider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#27272A"))
+        }
+        root.addView(footerDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+
+        val footerBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#14151B"))
+            setPadding(dp(16), dp(12), dp(16), dp(16))
         }
 
-        addTile(
-            icon = "▧",
-            label = "WebImage",
-            pathLabel = "\u202ADownloads/WebImage\u202C\n(حسب اسم المجموعة)",
-            detail = "مجلد جديد مستقل لكل عملية حفظ"
-        ) {
-            promptCustomFolderAndSave(targets, autoCreateWebImage = true)
-        }
-
-        addTile(
-            icon = "▣",
-            label = "OfoqImages",
-            pathLabel = "Downloads/OfoqImages",
-            detail = "المجلد الافتراضي",
-            pathLtr = true
-        ) {
-            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
-            runSaveToDevice(targets, ImageNetworkHelper.OFOQ_IMAGES_FOLDER)
-        }
-
-        newFolderTile = addTile(
-            icon = "+",
-            label = "مجلد جديد",
-            pathLabel = if (autoChooseNewFolder) "Downloads/WebImage" else "داخل \u202ADownloads\u202C",
-            detail = if (autoChooseNewFolder) "سيُنشأ باسم \u202AWebImage\u202C" else "إنشاء مجلد مستقل",
-            highlighted = autoChooseNewFolder,
-            pathLtr = autoChooseNewFolder
-        ) {
-            val useAiAutoFolderName = autoSelectAndOpenOptionsStarted
-            if (!useAiAutoFolderName && isGalleryAiAutoFlowActive()) {
-                stopGalleryAiAutoFlow()
-            }
-            promptCustomFolderAndSave(targets, autoCreateWebImage = useAiAutoFolderName)
-        }
-
-        addTile(
-            icon = "ZIP",
-            label = "ملف ZIP",
-            pathLabel = "Downloads/OfoqImages",
-            detail = "ضغط الصور في ملف واحد",
-            pathLtr = true
-        ) {
-            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
-            runSaveZip(targets)
-        }
-
-        addTile(
-            icon = "☁",
-            label = "\u202AImgBB\u202C سحابي",
-            pathLabel = "\u202AAPI\u202C مباشر أو ألبوم متصفح",
-            detail = "رفع فوري أو ألبوم تلقائي"
-        ) {
-            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
-            runUnifiedImgbbUpload(targets)
-        }
-
-        addTile(
-            icon = "↗",
-            label = "مشاركة",
-            pathLabel = "عبر التطبيقات",
-            detail = "مشاركة الصور المحددة"
-        ) {
-            if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
-            runSaveAndShare(targets)
-        }
-
-        val footer = TextView(this).apply {
-            textDirection = View.TEXT_DIRECTION_RTL
-            text = if (autoChooseNewFolder) {
-                "سيضغط \u202AAI Auto\u202C على «مجلد جديد»، يحفظ الصور، ثم يفتح \u202AFreeimage\u202C لإكمال الرفع."
-            } else {
-                "اختر الوجهة المطلوبة. مجلد \u202AWebImage\u202C مستقل عن \u202AOfoqImages\u202C."
-            }
-            setTextColor(Color.parseColor("#8993A5"))
-            textSize = 11f
+        val btnExecute = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(2))
+            isClickable = true
+            isFocusable = true
+            setBackgroundResource(R.drawable.bg_save_cta_pill)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
         }
-        content.addView(footer, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        val ctaIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_download)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setColorFilter(Color.WHITE)
+        }
+        val ctaText = TextView(this).apply {
+            text = "تنزيل وحفظ الصور (${targets.size})"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            textDirection = View.TEXT_DIRECTION_RTL
+        }
+        btnExecute.addView(ctaIcon, LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+            marginEnd = dp(8)
+        })
+        btnExecute.addView(ctaText, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
-        scroll.addView(content, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        btnExecute.setOnClickListener {
+            val chosen = activeTargetId
+            val enteredFolder = etNewFolder.text.toString().trim()
+            dialog.dismiss()
+            when (chosen) {
+                "WebImage" -> {
+                    val safeName = buildWebImageBatchFolderName(targets)
+                    runSaveToDevice(targets, "${ImageNetworkHelper.WEB_IMAGE_FOLDER}/$safeName")
+                }
+                "SDCard" -> {
+                    if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+                    launchSdCardPicker(targets)
+                }
+                "NewFolder" -> {
+                    val useAiAutoFolderName = autoSelectAndOpenOptionsStarted
+                    if (!useAiAutoFolderName && isGalleryAiAutoFlowActive()) {
+                        stopGalleryAiAutoFlow()
+                    }
+                    val safeBatchName = enteredFolder
+                        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .trim('.')
+                        .take(48)
+                        .ifBlank { if (useAiAutoFolderName) buildWebImageBatchFolderName(targets) else "MyCollection" }
+                    val destFolder = if (useAiAutoFolderName) {
+                        "${ImageNetworkHelper.WEB_IMAGE_FOLDER}/$safeBatchName"
+                    } else {
+                        safeBatchName
+                    }
+                    runSaveToDevice(targets, destFolder)
+                }
+                "Download" -> {
+                    if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+                    runSaveToDevice(targets, ImageNetworkHelper.DOWNLOADS_ROOT_FOLDER)
+                }
+                "ZipArchive" -> {
+                    if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+                    runSaveZip(targets)
+                }
+                "ImgBB" -> {
+                    if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+                    runUnifiedImgbbUpload(targets)
+                }
+                "OfoqImages" -> {
+                    if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+                    runSaveToDevice(targets, ImageNetworkHelper.OFOQ_IMAGES_FOLDER)
+                }
+                "Share" -> {
+                    if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
+                    runSaveAndShare(targets)
+                }
+            }
+        }
+
+        footerBar.addView(btnExecute, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
         ))
-        dialog.setContentView(scroll)
+        root.addView(footerBar)
+
+        dialog.setContentView(root)
         dialog.setOnCancelListener {
             if (autoChooseNewFolder && isGalleryAiAutoFlowActive()) {
                 stopGalleryAiAutoFlow()
@@ -2843,21 +3002,66 @@ class GalleryActivity : AppCompatActivity() {
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 setLayout(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    min((resources.displayMetrics.heightPixels * 0.84f).toInt(), dp(680))
+                    ViewGroup.LayoutParams.WRAP_CONTENT
                 )
                 setGravity(Gravity.BOTTOM)
                 addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                setDimAmount(0.68f)
+                setDimAmount(0.65f)
             }
             if (autoChooseNewFolder) {
-                newFolderTile.postDelayed({
+                btnExecute.postDelayed({
                     if (dialog.isShowing && isGalleryAiAutoFlowActive()) {
-                        newFolderTile.performClick()
+                        btnExecute.performClick()
                     }
-                }, humanPauseMillis(1000L, 1450L))
+                }, humanPauseMillis(1100L, 1500L))
             }
         }
         dialog.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchSdCardPicker(targets: List<String>) {
+        pendingSdCardTargets = targets
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+            }
+            startActivityForResult(intent, REQUEST_CODE_SD_TREE)
+        } catch (_: Exception) {
+            pendingSdCardTargets = emptyList()
+            showGalleryNotice("تعذر فتح منتقي بطاقة SD على هذا الجهاز", 2800L)
+        }
+    }
+
+    private fun runSaveToTreeUri(treeUri: Uri, targets: List<String>, skipHistory: Boolean) {
+        btnDownloadSelected.isEnabled = false
+        btnDownloadSelected.text = "جاري الحفظ..."
+        showGalleryNotice("جاري حفظ ${targets.size} صورة في المجلد المختار...", 0L, showSpinner = true)
+        worker.execute {
+            var ok = 0
+            targets.forEachIndexed { idx, url ->
+                val baseName = buildFormattedBaseName(url, idx)
+                val saved = ImageNetworkHelper.saveImageToTreeUri(
+                    this,
+                    treeUri,
+                    url,
+                    pageUrl,
+                    selectedFormat,
+                    baseName,
+                    skipHistory
+                )
+                if (saved != null) ok++
+            }
+            runOnUiThread {
+                btnDownloadSelected.isEnabled = true
+                updateSelectionUi()
+                showGalleryNotice("تم حفظ $ok من ${targets.size} صورة في بطاقة SD / المجلد المختار", 3400L)
+            }
+        }
     }
 
     private fun dp(value: Int): Int =
@@ -3038,7 +3242,8 @@ class GalleryActivity : AppCompatActivity() {
                             pageUrl,
                             selectedFormat,
                             customBase,
-                            targetFolder
+                            targetFolder,
+                            skipHistory = incognitoSaveEnabled
                         )
                         if (savedResult?.first.isNullOrBlank()) {
                             lastError = "تعذر تنزيل الصورة من المصدر أو إنشاء ملف الحفظ"
@@ -3188,7 +3393,7 @@ class GalleryActivity : AppCompatActivity() {
         showGalleryNotice("جاري إنشاء ملف ZIP...", 0L, showSpinner = true)
         worker.execute {
             val baseNames = targets.mapIndexed { idx, url -> buildFormattedBaseName(url, idx) }
-            val zipName = ImageNetworkHelper.exportZipToDownloads(this, targets, pageUrl, baseNames, "OfoqImages")
+            val zipName = ImageNetworkHelper.exportZipToDownloads(this, targets, pageUrl, baseNames, "OfoqImages", skipHistory = incognitoSaveEnabled)
             val tagsSaved = savePixivTagsSidecar("OfoqImages")
             runOnUiThread {
                 if (zipName != null) {

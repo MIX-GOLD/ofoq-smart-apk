@@ -1755,6 +1755,7 @@ data class CachedImageDetails(
 object ImageNetworkHelper {
     const val WEB_IMAGE_FOLDER = "WebImage"
     const val OFOQ_IMAGES_FOLDER = "OfoqImages"
+    const val DOWNLOADS_ROOT_FOLDER = "__DOWNLOADS_ROOT__"
 
     private val executor = Executors.newFixedThreadPool(4)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1763,7 +1764,11 @@ object ImageNetworkHelper {
     }
     private val metaCache = ConcurrentHashMap<String, CachedImageDetails>()
 
+    private fun isDownloadsRoot(subFolder: String): Boolean =
+        subFolder == DOWNLOADS_ROOT_FOLDER
+
     private fun sanitizeDownloadFolder(subFolder: String): String {
+        if (isDownloadsRoot(subFolder)) return ""
         val segments = subFolder.split('/').map { segment ->
             segment.replace(Regex("[\\\\:*?\"<>|]"), "_").trim()
         }.filter { it.isNotBlank() && it != "." && it != ".." }
@@ -1771,7 +1776,8 @@ object ImageNetworkHelper {
     }
 
     private fun expectedDownloadsRelativePath(cleanFolder: String): String =
-        (Environment.DIRECTORY_DOWNLOADS + "/" + cleanFolder).trim('/')
+        if (cleanFolder.isBlank()) Environment.DIRECTORY_DOWNLOADS
+        else (Environment.DIRECTORY_DOWNLOADS + "/" + cleanFolder).trim('/')
 
     private fun isUriStoredInDownloadsFolder(
         context: Context,
@@ -1972,7 +1978,8 @@ object ImageNetworkHelper {
         pageUrl: String,
         formatChoice: String,
         customBaseName: String? = null,
-        subFolder: String = OFOQ_IMAGES_FOLDER
+        subFolder: String = OFOQ_IMAGES_FOLDER,
+        skipHistory: Boolean = false
     ): Pair<String, Uri?>? {
         val fetched = fetchBytes(imageUrl, pageUrl) ?: return null
         val rawBytes = fetched.first
@@ -2029,10 +2036,11 @@ object ImageNetworkHelper {
         var savedUri: Uri? = null
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relPath = expectedDownloadsRelativePath(cleanFolder)
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                 put(MediaStore.Downloads.MIME_TYPE, outMime)
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/$cleanFolder")
+                put(MediaStore.Downloads.RELATIVE_PATH, relPath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -2046,7 +2054,7 @@ object ImageNetworkHelper {
                 if (resolver.update(uri, publishValues, null, null) <= 0) {
                     throw IllegalStateException("تعذر اعتماد ملف الحفظ")
                 }
-                if (!isUriStoredInDownloadsFolder(context, uri, cleanFolder)) {
+                if (cleanFolder.isNotBlank() && !isUriStoredInDownloadsFolder(context, uri, cleanFolder)) {
                     throw IllegalStateException("لم يؤكد Android حفظ الصورة داخل المجلد المطلوب: $cleanFolder")
                 }
                 savedUri = uri
@@ -2055,10 +2063,8 @@ object ImageNetworkHelper {
                 return null
             }
         } else {
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                cleanFolder
-            )
+            val baseDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val dir = if (cleanFolder.isBlank()) baseDownloads else File(baseDownloads, cleanFolder)
             if (!dir.exists() && !dir.mkdirs()) return null
             val outFile = File(dir, fileName)
             try {
@@ -2070,11 +2076,98 @@ object ImageNetworkHelper {
             }
         }
 
-        try {
-            DownloadHistoryStore.addRecord(context, fileName, imageUrl, pageUrl, ext.uppercase())
-        } catch (_: Exception) {
+        if (!skipHistory) {
+            try {
+                DownloadHistoryStore.addRecord(context, fileName, imageUrl, pageUrl, ext.uppercase())
+            } catch (_: Exception) {
+            }
         }
         return Pair(fileName, savedUri)
+    }
+
+    fun saveImageToTreeUri(
+        context: Context,
+        treeUri: Uri,
+        imageUrl: String,
+        pageUrl: String,
+        formatChoice: String,
+        customBaseName: String? = null,
+        skipHistory: Boolean = false
+    ): Pair<String, Uri?>? {
+        val fetched = fetchBytes(imageUrl, pageUrl) ?: return null
+        val rawBytes = fetched.first
+        val mime = fetched.second
+
+        var outBytes = rawBytes
+        var outMime = mime.substringBefore(";").trim().ifBlank { "image/jpeg" }
+        var ext = when {
+            outMime.contains("png") -> "png"
+            outMime.contains("webp") -> "webp"
+            outMime.contains("gif") -> "gif"
+            else -> "jpg"
+        }
+        if (formatChoice != "original") {
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            if (decoded != null) {
+                try {
+                    val baos = ByteArrayOutputStream()
+                    when (formatChoice) {
+                        "png" -> {
+                            decoded.compress(Bitmap.CompressFormat.PNG, 100, baos)
+                            outMime = "image/png"
+                            ext = "png"
+                        }
+                        "webp" -> {
+                            @Suppress("DEPRECATION")
+                            decoded.compress(Bitmap.CompressFormat.WEBP, 92, baos)
+                            outMime = "image/webp"
+                            ext = "webp"
+                        }
+                        else -> {
+                            decoded.compress(Bitmap.CompressFormat.JPEG, 94, baos)
+                            outMime = "image/jpeg"
+                            ext = "jpg"
+                        }
+                    }
+                    outBytes = baos.toByteArray()
+                } finally {
+                    decoded.recycle()
+                }
+            }
+        }
+
+        val guessed = URLUtil.guessFileName(imageUrl, null, outMime)
+        val safeCustom = customBaseName?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim().orEmpty()
+        val base = if (safeCustom.isNotEmpty()) {
+            safeCustom
+        } else {
+            guessed.substringBeforeLast(".").ifBlank { "image_${System.currentTimeMillis()}" }
+        }
+        val fileName = "${base}.${ext}"
+
+        return try {
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val createdUri = android.provider.DocumentsContract.createDocument(
+                context.contentResolver,
+                parentDocUri,
+                outMime,
+                fileName
+            ) ?: return null
+            context.contentResolver.openOutputStream(createdUri)?.use { it.write(outBytes) }
+                ?: run {
+                    try { android.provider.DocumentsContract.deleteDocument(context.contentResolver, createdUri) } catch (_: Exception) {}
+                    return null
+                }
+            if (!skipHistory) {
+                try {
+                    DownloadHistoryStore.addRecord(context, fileName, imageUrl, pageUrl, ext.uppercase())
+                } catch (_: Exception) {}
+            }
+            Pair(fileName, createdUri)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun exportZipToDownloads(
@@ -2082,7 +2175,8 @@ object ImageNetworkHelper {
         urls: List<String>,
         pageUrl: String,
         entryBaseNames: List<String>? = null,
-        subFolder: String = OFOQ_IMAGES_FOLDER
+        subFolder: String = OFOQ_IMAGES_FOLDER,
+        skipHistory: Boolean = false
     ): String? {
         val baos = ByteArrayOutputStream()
         var added = 0
@@ -2108,7 +2202,7 @@ object ImageNetworkHelper {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, zipName)
                 put(MediaStore.Downloads.MIME_TYPE, "application/zip")
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/$cleanFolder")
+                put(MediaStore.Downloads.RELATIVE_PATH, expectedDownloadsRelativePath(cleanFolder))
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -2122,15 +2216,15 @@ object ImageNetworkHelper {
                 return null
             }
         } else {
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                cleanFolder
-            )
+            val baseDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val dir = if (cleanFolder.isBlank()) baseDownloads else File(baseDownloads, cleanFolder)
             if (!dir.exists() && !dir.mkdirs()) return null
             FileOutputStream(File(dir, zipName)).use { it.write(zipBytes) }
         }
 
-        DownloadHistoryStore.addRecord(context, zipName, pageUrl, pageUrl, "ZIP ($added)")
+        if (!skipHistory) {
+            DownloadHistoryStore.addRecord(context, zipName, pageUrl, pageUrl, "ZIP ($added)")
+        }
         return zipName
     }
 
