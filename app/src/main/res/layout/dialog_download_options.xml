@@ -91,6 +91,7 @@
             android:paddingHorizontal="28dp"
             android:text="202612142113441.jpg ..."
             android:textColor="#9CA3AF"
+            android:textDirection="ltr"
             android:textSize="11sp" />
 
         <RadioButton
@@ -108,6 +109,7 @@
             android:paddingHorizontal="28dp"
             android:text="p0_master1200.jpg"
             android:textColor="#9CA3AF"
+            android:textDirection="ltr"
             android:textSize="11sp" />
 
         <LinearLayout
@@ -141,6 +143,7 @@
             android:paddingHorizontal="28dp"
             android:text="prefix1.jpg"
             android:textColor="#9CA3AF"
+            android:textDirection="ltr"
             android:textSize="11sp" />
 
         <LinearLayout
@@ -154,7 +157,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="قالب {site}{date}{n}"
+                android:text="قالب ({site}_{date}_{n})"
                 android:textColor="#F4F4F5"
                 android:textSize="13sp" />
 
@@ -174,13 +177,14 @@
             android:paddingHorizontal="28dp"
             android:text="www.pixiv.net_20261214_1.jpg"
             android:textColor="#9CA3AF"
+            android:textDirection="ltr"
             android:textSize="11sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="امتداد الملف (png .jpg .webp .gif.)"
+            android:text="امتداد الملف (.gif .webp .jpg .png)"
             android:textColor="#C084FC"
             android:textSize="13sp"
             android:textStyle="bold" />

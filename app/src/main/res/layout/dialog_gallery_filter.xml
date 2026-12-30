@@ -371,11 +371,21 @@
             android:orientation="horizontal">
 
             <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:text="العرض:"
+                android:textColor="#E4E4E7"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:id="@+id/tvMinWidthVal"
-                android:layout_width="64dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:text="200px"
                 android:textColor="#38BDF8"
+                android:textDirection="ltr"
                 android:textSize="11sp" />
 
             <SeekBar
@@ -394,11 +404,21 @@
             android:orientation="horizontal">
 
             <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:text="الارتفاع:"
+                android:textColor="#E4E4E7"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:id="@+id/tvMinHeightVal"
-                android:layout_width="64dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:text="200px"
                 android:textColor="#38BDF8"
+                android:textDirection="ltr"
                 android:textSize="11sp" />
 
             <SeekBar

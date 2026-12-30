@@ -1,4 +1,4 @@
-# OfoqSmart Android (أفق الذكي) — v3.0.8
+# OfoqSmart Android (أفق الذكي) — v3.0.9
 
 Independent Android project exported from **AIAuto** for building the **OfoqSmart** APK automatically using **GitHub Actions** (free).
 
@@ -6,7 +6,7 @@ Independent Android project exported from **AIAuto** for building the **OfoqSmar
 - **App Name:** أفق للصور / OfoqSmart
 - **Suggested GitHub Repo:** `ofoq-smart-apk`
 - **Package ID / Namespace:** `com.ofoq.imagedownloader`
-- **Version:** `3.0.8` (`versionCode = 3000 + GITHUB_RUN_NUMBER`)
+- **Version:** `3.0.9` (`versionCode = 3000 + GITHUB_RUN_NUMBER`)
 - **SDK:** `minSdk 24` / `targetSdk 34` / `compileSdk 34`
 - **Toolchain:** JDK 17, Gradle 8.7, Android Gradle Plugin 8.5.2, Kotlin 1.9.24
 
@@ -19,7 +19,7 @@ Choose **one** of these two methods:
 1. Create a new GitHub repository named `ofoq-smart-apk`.
 2. Upload `OfoqSmart-Android.zip` to the repository root and click **Commit changes**.
 3. Click **Add file → Create new file**, enter the path `.github/workflows/build-apk.yml`, paste the workflow YAML from this project (or copy it from the app's APK tab), and click **Commit changes**.
-4. Open the **Actions** tab → wait ~2 minutes for **Build OfoqSmart APK** to finish → download the **OfoqSmart-APK** artifact containing `OfoqSmart-v3.0.8.apk`.
+4. Open the **Actions** tab → wait ~2 minutes for **Build OfoqSmart APK** to finish → download the **OfoqSmart-APK** artifact containing `OfoqSmart-v3.0.9.apk`.
 
 ### Method B — Upload Extracted Folders
 1. Extract `OfoqSmart-Android.zip` on your computer or phone.

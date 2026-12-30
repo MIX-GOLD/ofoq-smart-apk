@@ -20,7 +20,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -1029,13 +1031,18 @@ class GalleryActivity : AppCompatActivity() {
 
     private fun isLikelyAdOrIcon(url: String): Boolean {
         val low = url.lowercase(Locale.US)
-        if (low.contains("/ads/") || low.contains("doubleclick") || low.contains("favicon") ||
-            low.contains("sprite") || low.contains("pixel") || low.contains("badge")
-        ) {
+        if (Regex("doubleclick|googlesyndication|adservice|adsystem|banner|adsense|sponsor|tracking|pixel|beacon|spacer|favicon|sprite|emoji|avatar_icon|badge_|logo_small|/ads/").containsMatchIn(low)) {
             return true
         }
         val dims = dimensionsMap[url]
-        return dims != null && max(dims.first, dims.second) > 0 && max(dims.first, dims.second) < 120
+        if (dims != null && dims.first > 0 && dims.second > 0) {
+            if (dims.first < 72 && dims.second < 72) return true
+            val minSide = minOf(dims.first, dims.second)
+            val maxSide = max(dims.first, dims.second)
+            if (maxSide < 120) return true
+            if (minSide > 0 && maxSide.toDouble() / minSide.toDouble() > 5.5 && minSide <= 130) return true
+        }
+        return false
     }
 
     private fun extractUrlHost(url: String): String {
@@ -1044,6 +1051,52 @@ class GalleryActivity : AppCompatActivity() {
         } catch (_: Exception) {
             ""
         }
+    }
+
+    private fun extractUrlTokenChips(urls: List<String>, maxTokens: Int = 18): List<Pair<String, Int>> {
+        val counts = linkedMapOf<String, MutableSet<String>>()
+        for (raw in urls) {
+            try {
+                val parsed = URL(raw)
+                val host = parsed.host.lowercase(Locale.US)
+                if (host.isNotEmpty()) {
+                    counts.getOrPut(host) { mutableSetOf() }.add(raw)
+                }
+                parsed.path.orEmpty()
+                    .split('/')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && it.length <= 42 }
+                    .forEach { seg ->
+                        counts.getOrPut(seg) { mutableSetOf() }.add(raw)
+                    }
+            } catch (_: Exception) {
+                // ignore invalid url
+            }
+        }
+        return counts.entries
+            .map { (token, set) -> token to set.size }
+            .filter { it.second >= 2 || urls.size <= 4 }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase(Locale.US) })
+            .take(maxTokens)
+    }
+
+    private fun matchesUrlToken(rawUrl: String, token: String): Boolean {
+        if (token.isBlank() || token == "ALL") return true
+        return try {
+            val parsed = URL(rawUrl)
+            if (parsed.host.equals(token, ignoreCase = true)) return true
+            parsed.path.orEmpty().split('/').any { it == token }
+        } catch (_: Exception) {
+            rawUrl.contains(token, ignoreCase = true)
+        }
+    }
+
+    private fun sanitizeFilePart(raw: String, maxLen: Int = 48): String {
+        val cleaned = raw.trim()
+            .replace(Regex("[^\\w\\u0600-\\u06FF\\-.\\s]+"), "")
+            .replace(Regex("\\s+"), "_")
+            .trim('_', '-', '.')
+        return cleaned.take(maxLen).ifBlank { "image" }
     }
 
     private fun getDuplicateGroupKey(rawUrl: String): String {
@@ -1205,7 +1258,7 @@ class GalleryActivity : AppCompatActivity() {
                 if (minWidthPx > 0 && dims.first < minWidthPx) return@filter false
                 if (minHeightPx > 0 && dims.second < minHeightPx) return@filter false
             }
-            if (activeUrlToken != "ALL" && !url.contains(activeUrlToken, ignoreCase = true)) {
+            if (!matchesUrlToken(url, activeUrlToken)) {
                 return@filter false
             }
             val ext = inferExt(url)
@@ -1393,12 +1446,37 @@ class GalleryActivity : AppCompatActivity() {
             "avif" to dialog.findViewById<Button>(R.id.btnExtAvif)
         )
 
+        val btnApplyFilter = dialog.findViewById<Button>(R.id.btnFilterApply)
+
+        fun computeFilteredPool(includeExtensions: Boolean): List<String> {
+            return allImages.filter { url ->
+                if (hideAdsAndIcons && isLikelyAdOrIcon(url)) return@filter false
+                val dims = dimensionsMap[url]
+                if (dims != null) {
+                    if (minWidthPx > 0 && dims.first < minWidthPx) return@filter false
+                    if (minHeightPx > 0 && dims.second < minHeightPx) return@filter false
+                }
+                if (!matchesUrlToken(url, activeUrlToken)) return@filter false
+                if (includeExtensions && allowedExtensions.isNotEmpty() && !allowedExtensions.contains(inferExt(url))) {
+                    return@filter false
+                }
+                true
+            }
+        }
+
         fun refreshDialogControls() {
             val hiddenEstimate = allImages.count { isLikelyAdOrIcon(it) }
+            val preExtPool = computeFilteredPool(includeExtensions = false)
+            val filteredPool = computeFilteredPool(includeExtensions = true)
+            val (dedupedPool, dupeEstimate) = deduplicateUrls(filteredPool, duplicateQualityMode)
+            detectedDuplicateCount = dupeEstimate
+            val finalMatchCount = if (removeDuplicates) dedupedPool.size else filteredPool.size
+            btnApplyFilter.text = "تطبيق التصفية ($finalMatchCount)"
+
             swHideAds.isChecked = hideAdsAndIcons
             tvAdsHiddenCount.text = "($hiddenEstimate)"
             swFilterDedupe.isChecked = removeDuplicates
-            tvFilterDedupeCount.text = "($detectedDuplicateCount)"
+            tvFilterDedupeCount.text = "($dupeEstimate)"
             val bestActive = removeDuplicates && duplicateQualityMode != "lowest"
             val lowestActive = removeDuplicates && duplicateQualityMode == "lowest"
             btnFilterDedupeBest.setBackgroundResource(if (bestActive) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
@@ -1413,49 +1491,55 @@ class GalleryActivity : AppCompatActivity() {
             tvW.text = "${minWidthPx}px"
             tvH.text = "${minHeightPx}px"
             extButtons.forEach { (ext, b) ->
-                val count = allImages.count { inferExt(it) == ext }
+                val count = preExtPool.count { inferExt(it) == ext }
                 b.text = "${ext.uppercase(Locale.US)}($count)"
                 val active = allowedExtensions.contains(ext)
                 b.setBackgroundResource(if (active) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
             }
         }
 
-        val hostCounts = linkedMapOf<String, Int>()
-        allImages.forEach { url ->
-            val h = extractUrlHost(url)
-            if (h.isNotEmpty()) hostCounts[h] = (hostCounts[h] ?: 0) + 1
-        }
+        val tokenChips = extractUrlTokenChips(allImages, maxTokens = 18)
         fun buildTokenChips() {
             llTokens.removeAllViews()
+            val chipMargin = (4f * resources.displayMetrics.density).toInt()
             val allChip = Button(this).apply {
                 text = "الكل (${allImages.size})"
                 textSize = 11f
+                isAllCaps = false
                 setTextColor(Color.WHITE)
                 setBackgroundResource(if (activeUrlToken == "ALL") R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
                 setOnClickListener {
                     activeUrlToken = "ALL"
                     buildTokenChips()
+                    refreshDialogControls()
                 }
             }
-            llTokens.addView(allChip)
-            hostCounts.entries.take(8).forEach { (host, cnt) ->
+            llTokens.addView(allChip, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, (34f * resources.displayMetrics.density).toInt()
+            ).apply { marginEnd = chipMargin })
+            tokenChips.forEach { (token, cnt) ->
                 val chip = Button(this).apply {
-                    text = "($cnt) $host"
+                    text = "($cnt) $token"
                     textSize = 11f
+                    isAllCaps = false
                     setTextColor(Color.WHITE)
-                    setBackgroundResource(if (activeUrlToken == host) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
+                    setBackgroundResource(if (activeUrlToken == token) R.drawable.bg_teal_chip else R.drawable.bg_dark_chip)
                     setOnClickListener {
-                        activeUrlToken = host
+                        activeUrlToken = if (activeUrlToken == token) "ALL" else token
                         buildTokenChips()
+                        refreshDialogControls()
                     }
                 }
-                llTokens.addView(chip)
+                llTokens.addView(chip, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, (34f * resources.displayMetrics.density).toInt()
+                ).apply { marginEnd = chipMargin })
             }
         }
 
         swHideAds.setOnCheckedChangeListener { _, isChecked ->
             hideAdsAndIcons = isChecked
             saveGalleryPrefs()
+            refreshDialogControls()
         }
         swFilterDedupe.setOnCheckedChangeListener { _, isChecked ->
             removeDuplicates = isChecked
@@ -1492,16 +1576,18 @@ class GalleryActivity : AppCompatActivity() {
         }
         seekW.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                minWidthPx = p
-                tvW.text = "${p}px"
+                minWidthPx = (p / 20) * 20
+                tvW.text = "${minWidthPx}px"
+                if (fromUser) refreshDialogControls()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) { saveGalleryPrefs() }
         })
         seekH.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                minHeightPx = p
-                tvH.text = "${p}px"
+                minHeightPx = (p / 20) * 20
+                tvH.text = "${minHeightPx}px"
+                if (fromUser) refreshDialogControls()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) { saveGalleryPrefs() }
@@ -1539,26 +1625,47 @@ class GalleryActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun buildFormattedBaseName(url: String, positionIndex: Int): String {
-        val nowStamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(Date())
-        val dateOnly = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+    private fun renderTemplateBaseName(
+        patternInput: String,
+        url: String,
+        positionIndex: Int,
+        nowDate: Date = Date()
+    ): String {
+        val dateOnly = SimpleDateFormat("yyyyMMdd", Locale.US).format(nowDate)
+        val timeOnly = SimpleDateFormat("HHmmss", Locale.US).format(nowDate)
         val nVal = customStartNum + positionIndex
-        val orig = url.substringBefore("?").substringAfterLast("/").substringBeforeLast(".").ifBlank { "img_$nVal" }
+        val nStr = if (customZeroPad) nVal.toString().padStart(3, '0') else nVal.toString()
+        val origRaw = url.substringBefore("?").substringAfterLast("/").substringBeforeLast(".").ifBlank { "img_$nVal" }
+        val orig = sanitizeFilePart(origRaw, 64)
         val host = extractUrlHost(url).ifBlank { "site" }
+        val titlePart = sanitizeFilePart(pageTitle.ifBlank { host }, 36)
+        val rendered = patternInput.trim().ifEmpty { "{site}_{date}_{n}" }
+            .replace("{site}", host, ignoreCase = true)
+            .replace("{date}", dateOnly, ignoreCase = true)
+            .replace("{time}", timeOnly, ignoreCase = true)
+            .replace("{n}", nStr, ignoreCase = true)
+            .replace("{num}", nStr, ignoreCase = true)
+            .replace("{orig}", orig, ignoreCase = true)
+            .replace("{title}", titlePart, ignoreCase = true)
+        return sanitizeFilePart(rendered, 80)
+    }
+
+    private fun buildFormattedBaseName(url: String, positionIndex: Int): String {
+        val nowDate = Date()
+        val nowStamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(nowDate)
+        val nVal = customStartNum + positionIndex
+        val orig = sanitizeFilePart(
+            url.substringBefore("?").substringAfterLast("/").substringBeforeLast(".").ifBlank { "img_$nVal" },
+            64
+        )
 
         return when (filenameRule) {
             "original" -> orig
             "custom" -> {
                 val nStr = if (customZeroPad) nVal.toString().padStart(3, '0') else nVal.toString()
-                "${customPrefix}${nStr}"
+                "${sanitizeFilePart(customPrefix.ifBlank { "prefix" }, 40)}${nStr}"
             }
-            "template" -> {
-                filenameTemplate
-                    .replace("{site}", host)
-                    .replace("{date}", dateOnly)
-                    .replace("{n}", nVal.toString())
-                    .replace("{orig}", orig)
-            }
+            "template" -> renderTemplateBaseName(filenameTemplate, url, positionIndex, nowDate)
             else -> "${nowStamp}${positionIndex + 1}"
         }
     }
@@ -1594,15 +1701,11 @@ class GalleryActivity : AppCompatActivity() {
             val sampleUrl = targets.firstOrNull() ?: "https://i.pximg.net/p0_master1200.jpg"
             val extLabel = if (selectedFormat == "original") inferExt(sampleUrl) else if (selectedFormat == "jpeg") "jpg" else selectedFormat
             val stamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(Date())
-            val dateOnly = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
             val nStr = if (customZeroPad) customStartNum.toString().padStart(3, '0') else customStartNum.toString()
             tvPrevDef.text = "${stamp}1.$extLabel"
             tvPrevOrig.text = sampleUrl.substringBefore("?").substringAfterLast("/").ifBlank { "image.$extLabel" }
-            tvPrevCustom.text = "${customPrefix}${nStr}.$extLabel"
-            tvPrevTemplate.text = filenameTemplate
-                .replace("{site}", extractUrlHost(sampleUrl).ifBlank { "site" })
-                .replace("{date}", dateOnly)
-                .replace("{n}", customStartNum.toString()) + ".$extLabel"
+            tvPrevCustom.text = "${sanitizeFilePart(customPrefix.ifBlank { "prefix" }, 40)}${nStr}.$extLabel"
+            tvPrevTemplate.text = renderTemplateBaseName(filenameTemplate, sampleUrl, 0) + ".$extLabel"
 
             rbOrder.isChecked = priorityMode == "order"
             rbSpeed.isChecked = priorityMode == "speed"
@@ -1738,9 +1841,45 @@ class GalleryActivity : AppCompatActivity() {
                 if (safe.isNotEmpty()) etPrefix.setText(safe.take(24))
             }
         }
+        val tvLivePreview = TextView(this).apply {
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#7DD3FC"))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = roundedBackground("#181920", 10, "#334155", 1)
+        }
+        fun refreshCustomPreview() {
+            val sampleExt = if (selectedFormat == "original") {
+                inferExt(visibleImages.firstOrNull() ?: "sample.jpg")
+            } else if (selectedFormat == "jpeg") "jpg" else selectedFormat
+            val pfx = sanitizeFilePart(etPrefix.text.toString().trim().ifEmpty { "prefix" }, 40)
+            val start = etStart.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val pad = cbZeroPad.isChecked
+            fun fmt(offset: Int): String {
+                val n = start + offset
+                val ns = if (pad) n.toString().padStart(3, '0') else n.toString()
+                return "${pfx}${ns}.$sampleExt"
+            }
+            tvLivePreview.text = "${fmt(0)}\n${fmt(1)}\n⋮\n${fmt(2)}"
+        }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { refreshCustomPreview() }
+        }
+        etPrefix.addTextChangedListener(watcher)
+        etStart.addTextChangedListener(watcher)
+        cbZeroPad.setOnCheckedChangeListener { _, _ -> refreshCustomPreview() }
+        refreshCustomPreview()
+
         layout.addView(etPrefix)
         layout.addView(etStart)
         layout.addView(cbZeroPad)
+        layout.addView(tvLivePreview, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8); bottomMargin = dp(8) })
         layout.addView(btnAutoFill)
 
         if (!autoTypedPrefix.isNullOrBlank()) {
@@ -1990,14 +2129,85 @@ class GalleryActivity : AppCompatActivity() {
     }
 
     private fun showTemplateEditorDialog(onSaved: () -> Unit) {
+        val sampleUrl = visibleImages.firstOrNull() ?: "https://i.pximg.net/148061237_p0_master1200.jpg"
+        val sampleExt = if (selectedFormat == "original") inferExt(sampleUrl) else if (selectedFormat == "jpeg") "jpg" else selectedFormat
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(6))
+        }
+        val hintView = TextView(this).apply {
+            text = "المتغيرات المتاحة: {site}، {date}، {time}، {n}، {orig}، {title}"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#9CA3AF"))
+        }
         val etTemplate = EditText(this).apply {
             hint = "{site}_{date}_{n}"
+            textDirection = View.TEXT_DIRECTION_LTR
+            typeface = Typeface.MONOSPACE
+            textSize = 12.5f
             setText(filenameTemplate)
         }
+        val chipRow = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val chipLinear = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        chipRow.addView(chipLinear)
+
+        val tvPreview = TextView(this).apply {
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#7DD3FC"))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = roundedBackground("#181920", 10, "#334155", 1)
+        }
+        fun refreshPreview() {
+            val pat = etTemplate.text.toString().trim().ifEmpty { "{site}_{date}_{n}" }
+            tvPreview.text = renderTemplateBaseName(pat, sampleUrl, 0) + ".$sampleExt"
+        }
+        etTemplate.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { refreshPreview() }
+        })
+
+        listOf("{site}", "{date}", "{time}", "{n}", "{orig}", "{title}").forEach { tok ->
+            val chip = Button(this).apply {
+                text = "+$tok"
+                isAllCaps = false
+                textSize = 11f
+                setTextColor(Color.parseColor("#7DD3FC"))
+                setBackgroundResource(R.drawable.bg_dark_chip)
+                setOnClickListener {
+                    val cur = etTemplate.text.toString()
+                    etTemplate.setText(cur + tok)
+                    etTemplate.setSelection(etTemplate.text.length)
+                }
+            }
+            chipLinear.addView(chip, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)
+            ).apply { marginEnd = dp(6) })
+        }
+
+        container.addView(hintView)
+        container.addView(etTemplate, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+        container.addView(chipRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6); bottomMargin = dp(8) })
+        container.addView(tvPreview, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        refreshPreview()
+
         AlertDialog.Builder(this)
             .setTitle("تعديل قالب التسمية")
-            .setMessage("المتغيرات المتاحة: {site}, {date}, {n}, {orig}")
-            .setView(etTemplate)
+            .setView(container)
             .setPositiveButton("حفظ") { _, _ ->
                 filenameTemplate = etTemplate.text.toString().trim().ifEmpty { "{site}_{date}_{n}" }
                 onSaved()
