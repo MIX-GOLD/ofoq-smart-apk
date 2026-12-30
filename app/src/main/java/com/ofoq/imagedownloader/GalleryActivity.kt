@@ -756,7 +756,7 @@ class GalleryActivity : AppCompatActivity() {
 
     private fun awaitBatchDimensionsThenProceed(
         candidates: List<String>,
-        maxWaitMs: Long = 8000L,
+        maxWaitMs: Long = 12000L,
         onReady: () -> Unit
     ) {
         if (candidates.isEmpty()) {
@@ -799,14 +799,17 @@ class GalleryActivity : AppCompatActivity() {
         val poll = object : Runnable {
             override fun run() {
                 if (finished || isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return
-                val resolved = candidates.count { url ->
+                val unresolved = candidates.filter { url ->
                     val dims = dimensionsMap[url]
-                    (dims != null && dims.first > 0 && dims.second > 0) || failedUrls.contains(url)
+                    (dims == null || dims.first <= 0 || dims.second <= 0) && !failedUrls.contains(url)
                 }
+                val resolved = total - unresolved.size
+                val hasPendingOriginal = unresolved.any { inferUrlQualityTier(it) >= 4 }
+                val effectiveMaxWaitMs = if (hasPendingOriginal) maxOf(maxWaitMs, 20000L) else maxWaitMs
                 val elapsed = System.currentTimeMillis() - startMs
                 tvTitle.text = "تحميل: \u202A$resolved / $total\u202C"
-                showAiTaskStrip("تجهيز أبعاد الصور قبل التحديد... (\u202A$resolved / $total\u202C)")
-                if (resolved >= total || elapsed >= maxWaitMs) {
+                showAiTaskStrip("تجهيز الأبعاد... (\u202A$resolved / $total\u202C)")
+                if (resolved >= total || elapsed >= effectiveMaxWaitMs) {
                     finished = true
                     aiAutoWaitRunnable = null
                     onReady()
@@ -1042,7 +1045,7 @@ class GalleryActivity : AppCompatActivity() {
         val targets = humanAutoSelectionTargets.filter { selectedUrls.contains(it) }
         tvTitle.text = "تم التحديد: ${targets.size}"
         showGalleryNotice(
-            "اكتمل تحديد ${targets.size} صورة — جاري فتح خيارات التحميل...",
+            "تم تحديد ${targets.size} — فتح الخيارات...",
             2600L,
             showSpinner = true
         )
@@ -1328,7 +1331,11 @@ class GalleryActivity : AppCompatActivity() {
                 else tierA.compareTo(tierB)
             }
         } else {
-            if (areaA != areaB) areaB.compareTo(areaA)
+            // Never let a smaller preview (e.g. master1200) beat an img-original URL simply
+            // because the full-res original has not finished downloading its dimensions yet.
+            if (tierA != tierB && (areaA == 0L || areaB == 0L) && (tierA >= 4 || tierB >= 4)) {
+                tierB.compareTo(tierA)
+            } else if (areaA != areaB) areaB.compareTo(areaA)
             else if (bytesA != bytesB) bytesB.compareTo(bytesA)
             else tierB.compareTo(tierA)
         }
@@ -1955,15 +1962,24 @@ class GalleryActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
             setText(customPrefix)
+            setTextColor(Color.parseColor("#F4F4F5"))
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground("#0F1118", 10, "#334155", 1)
         }
         val etStart = EditText(this).apply {
             hint = "رقم البداية"
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(customStartNum.toString())
+            setTextColor(Color.parseColor("#F4F4F5"))
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground("#0F1118", 10, "#334155", 1)
         }
         val cbZeroPad = CheckBox(this).apply {
             text = "حشو بالأصفار (sample001.png)"
             isChecked = customZeroPad
+            setTextColor(Color.parseColor("#E4E4E7"))
         }
         val btnAutoFill = Button(this).apply {
             text = "إكمال الإدخال من عنوان الصفحة"
@@ -2045,6 +2061,7 @@ class GalleryActivity : AppCompatActivity() {
 
         editor.setOnShowListener {
             activeAutoNameEditor = editor
+            applyDarkDialogButtonContrast(editor)
             editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
             etPrefix.requestFocus()
             etPrefix.setSelection(etPrefix.text.length)
@@ -2086,7 +2103,7 @@ class GalleryActivity : AppCompatActivity() {
         if (!KeyboardTapAccessibilityService.isEnabled(this)) {
             if (!accessibilityPromptShown) {
                 accessibilityPromptShown = true
-                AlertDialog.Builder(this)
+                val accDialog = AlertDialog.Builder(this)
                     .setTitle("السماح بالنقر الحقيقي على الكيبورد")
                     .setMessage(
                         "أندرويد يمنع التطبيق العادي من لمس لوحة مفاتيح النظام. لتطبيق طلبك بالنقر على كل حرف فعلياً، فعّل خدمة Ofoq Keyboard Tapper من إعدادات إمكانية الوصول. الخدمة مخصّصة لنقر أزرار الكيبورد أثناء كتابة العنوان فقط، ولا تقرأ محتوى الصفحات أو ترسل بيانات الشاشة."
@@ -2095,13 +2112,17 @@ class GalleryActivity : AppCompatActivity() {
                         try {
                             startActivity(Intent(this, KeyboardSetupActivity::class.java))
                         } catch (_: Exception) {
-                            Toast.makeText(this, "تعذر فتح إعدادات إمكانية الوصول", Toast.LENGTH_LONG).show()
+                            showGalleryNotice("تعذر فتح إعدادات إمكانية الوصول", 2800L)
                         }
                     }
                     .setNegativeButton("سأكتب العنوان يدوياً") { _, _ ->
                         pendingAutoKeyboardText = ""
                     }
-                    .show()
+                    .create()
+                accDialog.setOnShowListener {
+                    applyDarkDialogButtonContrast(accDialog)
+                }
+                accDialog.show()
             }
             return
         }
@@ -2138,6 +2159,12 @@ class GalleryActivity : AppCompatActivity() {
         } else {
             keyboardServiceStartRetries = 0
         }
+    }
+
+    private fun applyDarkDialogButtonContrast(dialog: AlertDialog) {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.parseColor("#38BDF8"))
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#E4E4E7"))
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(Color.parseColor("#94A3B8"))
     }
 
     private fun showAiSuggestedTagsDialog() {
