@@ -719,6 +719,10 @@ object PixivFoldersStore {
         val next = getAll(context).filterNot { it.id == folderId }
         persist(context, next)
     }
+
+    fun replaceAll(context: Context, items: List<PixivFolderRecord>) {
+        persist(context, items)
+    }
 }
 
 object DownloadHistoryStore {
@@ -1298,6 +1302,19 @@ object ImgbbAlbumsStore {
         if (changed) saveItems(context, updated)
         return changed
     }
+
+    fun replaceAll(
+        context: Context,
+        albums: List<ImgbbAlbumRecord>? = null,
+        items: List<ImgbbItemRecord>? = null
+    ) {
+        if (albums != null) {
+            saveAlbums(context, albums)
+        }
+        if (items != null) {
+            saveItems(context, items)
+        }
+    }
 }
 
 data class FreeimageUploadRecord(
@@ -1492,6 +1509,11 @@ object BookmarksStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 
+    fun replaceAll(context: Context, items: List<BookmarkEntry>) {
+        val clean = items.filter { it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://") }.take(150)
+        save(context, clean)
+    }
+
     private fun save(context: Context, list: List<BookmarkEntry>) {
         val arr = JSONArray()
         for (item in list) {
@@ -1612,6 +1634,11 @@ object RecentClosedStore {
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    }
+
+    fun replaceAll(context: Context, items: List<RecentClosedTabEntry>) {
+        val clean = items.filter { it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://") }.take(25)
+        persist(context, clean)
     }
 
     private fun persist(context: Context, list: List<RecentClosedTabEntry>) {

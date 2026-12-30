@@ -103,7 +103,7 @@ object ImgBBUploader {
                 useCaches = false
                 setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "OfoqSmart/3.0.7")
+                setRequestProperty("User-Agent", "OfoqSmart/3.0.8")
             }
 
             DataOutputStream(conn.outputStream).use { out ->

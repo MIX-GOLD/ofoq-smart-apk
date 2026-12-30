@@ -17,12 +17,16 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -37,6 +41,40 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var btnPrefFmtJpg: Button
     private lateinit var btnPrefFmtPng: Button
     private lateinit var btnPrefFmtWebp: Button
+    private var pendingExportJson: String = ""
+
+    private val exportBackupFileLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null || pendingExportJson.isBlank()) return@registerForActivityResult
+        try {
+            contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(pendingExportJson.toByteArray(Charsets.UTF_8))
+                stream.flush()
+            }
+            Toast.makeText(this, "تم حفظ ملف النسخة الاحتياطية (JSON) بنجاح", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "تعذر حفظ الملف: ${e.message}", Toast.LENGTH_LONG).show()
+        } finally {
+            pendingExportJson = ""
+        }
+    }
+
+    private val importBackupFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (raw.isBlank()) {
+                Toast.makeText(this, "الملف المختار فارغ", Toast.LENGTH_SHORT).show()
+                return@registerForActivityResult
+            }
+            restoreBackupFromJson(raw)
+        } catch (e: Exception) {
+            Toast.makeText(this, "تعذر قراءة الملف: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -139,7 +177,12 @@ class SettingsActivity : AppCompatActivity() {
         val packageIdLine = "${BuildConfig.APPLICATION_ID} (minSdk 24 / targetSdk 34)"
         val signingSha256 = readSigningFingerprintSha256()
         val historyCount = DownloadHistoryStore.getAll(this).size
-        val storageLine = "ofoq_prefs, ofoq_history ($historyCount سجل) · Downloads/OfoqImages"
+        val foldersCount = PixivFoldersStore.getAll(this).size
+        val albumsCount = ImgbbAlbumsStore.getAlbums(this).size
+        val bookmarksCount = BookmarksStore.getAll(this).size
+        val visitsCount = BrowsingHistoryStore.getAll(this).size
+        val cleanedCount = AiCleanedLogStore.getAll(this).size
+        val storageLine = "ofoq_prefs, ofoq_history ($historyCount تنزيل، $foldersCount مجلد، $albumsCount ألبوم ImgBB، $bookmarksCount إشارة، $visitsCount زيارة، $cleanedCount تنظيف AI) · Downloads/OfoqImages"
 
         findViewById<TextView>(R.id.tvDebugVersion).text = versionLine
         findViewById<TextView>(R.id.tvDebugPackageId).text = packageIdLine
@@ -160,11 +203,33 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnExportBackupJson).setOnClickListener {
             val backupJson = buildBackupJsonString()
-            copyToClipboard("Ofoq Backup JSON", backupJson)
-            Toast.makeText(this, "تم نسخ سجل التنزيلات (JSON) للحافظة", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this)
+                .setTitle("تصدير النسخة الاحتياطية (JSON)")
+                .setItems(arrayOf("حفظ كملف JSON على الجهاز", "نسخ JSON إلى الحافظة")) { _, which ->
+                    if (which == 0) {
+                        val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        pendingExportJson = backupJson
+                        exportBackupFileLauncher.launch("ofoq-backup-$stamp.json")
+                    } else {
+                        copyToClipboard("Ofoq Backup JSON", backupJson)
+                        Toast.makeText(this, "تم نسخ النسخة الاحتياطية الكاملة (JSON) للحافظة", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
         }
         findViewById<Button>(R.id.btnImportBackupJson).setOnClickListener {
-            restoreBackupFromClipboard()
+            AlertDialog.Builder(this)
+                .setTitle("استعادة النسخة الاحتياطية (JSON)")
+                .setItems(arrayOf("اختيار ملف JSON من الجهاز", "لصق واستعادة من الحافظة")) { _, which ->
+                    if (which == 0) {
+                        importBackupFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    } else {
+                        restoreBackupFromClipboard()
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
         }
     }
 
@@ -359,24 +424,123 @@ class SettingsActivity : AppCompatActivity() {
                 put("visitedAt", visit.visitedAt)
             })
         }
+        val bookmarks = JSONArray()
+        for (bm in BookmarksStore.getAll(this)) {
+            bookmarks.put(JSONObject().apply {
+                put("title", bm.title)
+                put("url", bm.url)
+                put("createdAt", bm.createdAt)
+            })
+        }
+        val folders = JSONArray()
+        for (folder in PixivFoldersStore.getAll(this)) {
+            val tagsArr = JSONArray()
+            folder.tags.forEach { tagsArr.put(it) }
+            folders.put(JSONObject().apply {
+                put("id", folder.id)
+                put("title", folder.title)
+                put("safeDirName", folder.safeDirName)
+                put("tags", tagsArr)
+                put("sourceUrl", folder.sourceUrl)
+                put("imageCount", folder.imageCount)
+                put("updatedAt", folder.updatedAt)
+                put("author", folder.author)
+            })
+        }
+        val imgbbAlbums = JSONArray()
+        for (album in ImgbbAlbumsStore.getAlbums(this)) {
+            imgbbAlbums.put(JSONObject().apply {
+                put("id", album.id)
+                put("title", album.title)
+                put("description", album.description)
+                put("privacy", album.privacy)
+                put("albumUrl", album.albumUrl)
+                put("sourceKey", album.sourceKey)
+            })
+        }
+        val imgbbItems = JSONArray()
+        for (it in ImgbbAlbumsStore.getItems(this)) {
+            imgbbItems.put(JSONObject().apply {
+                put("id", it.id)
+                put("title", it.title)
+                put("imageUrl", it.imageUrl)
+                put("albumId", it.albumId)
+                put("sourceUrl", it.sourceUrl)
+            })
+        }
+        val recentClosed = JSONArray()
+        for (tab in RecentClosedStore.getAll(this)) {
+            recentClosed.put(JSONObject().apply {
+                put("title", tab.title)
+                put("url", tab.url)
+                put("closedAt", tab.closedAt)
+            })
+        }
+        val aiCleanedLog = JSONArray()
+        for (entry in AiCleanedLogStore.getAll(this)) {
+            aiCleanedLog.put(JSONObject().apply {
+                put("title", entry.title)
+                put("url", entry.url)
+                put("reason", entry.reason)
+                put("source", entry.source)
+                put("cleanedAt", entry.cleanedAt)
+            })
+        }
+        val homeMode = AppSettingsStore.getHomeMode(this)
+        val defaultFormat = AppSettingsStore.getDefaultFormat(this)
+        val deepScanEnabled = AppSettingsStore.isDeepScanEnabled(this)
+        val preferFullRes = AppSettingsStore.isPreferFullRes(this)
+        val filterMin200 = AppSettingsStore.isFilterMin200(this)
+        val aiAutoCleanEnabled = AppSettingsStore.isAiAutoCleanEnabled(this)
+        val aiAutoFolderEnabled = AppSettingsStore.isAiAutoFolderEnabled(this)
+        val aiAutoImgbbEnabled = AppSettingsStore.isAiAutoImgbbEnabled(this)
+        val openRouterModel = OpenRouterKeyStore.getModel(this)
+        val aiPageDirection = AppSettingsStore.getAiPageDirection(this)
+        val aiDeleteSpeed = AppSettingsStore.getAiDeleteSpeed(this)
+        val aiPageSpeed = AppSettingsStore.getAiPageSpeed(this)
+        val settingsObj = JSONObject().apply {
+            put("defaultGoogleMode", if (homeMode == "images") "images" else "web")
+            put("autoOpenPastedUrl", true)
+            put("homeMode", homeMode)
+            put("defaultFormat", defaultFormat)
+            put("deepScanEnabled", deepScanEnabled)
+            put("preferFullRes", preferFullRes)
+            put("filterMin200", filterMin200)
+            put("aiAutoCleanEnabled", aiAutoCleanEnabled)
+            put("aiAutoFolderEnabled", aiAutoFolderEnabled)
+            put("aiAutoImgbbEnabled", aiAutoImgbbEnabled)
+            put("openRouterModel", openRouterModel)
+            put("aiPageDirection", aiPageDirection)
+            put("aiDeleteSpeed", aiDeleteSpeed)
+            put("aiPageSpeed", aiPageSpeed)
+        }
         return JSONObject().apply {
+            put("schemaVersion", 2)
             put("appId", BuildConfig.APPLICATION_ID)
             put("versionName", BuildConfig.VERSION_NAME)
             put("versionCode", BuildConfig.VERSION_CODE)
-            put("homeMode", AppSettingsStore.getHomeMode(this@SettingsActivity))
-            put("defaultFormat", AppSettingsStore.getDefaultFormat(this@SettingsActivity))
-            put("deepScanEnabled", AppSettingsStore.isDeepScanEnabled(this@SettingsActivity))
-            put("preferFullRes", AppSettingsStore.isPreferFullRes(this@SettingsActivity))
-            put("filterMin200", AppSettingsStore.isFilterMin200(this@SettingsActivity))
-            put("aiAutoCleanEnabled", AppSettingsStore.isAiAutoCleanEnabled(this@SettingsActivity))
-            put("aiAutoFolderEnabled", AppSettingsStore.isAiAutoFolderEnabled(this@SettingsActivity))
-            put("aiAutoImgbbEnabled", AppSettingsStore.isAiAutoImgbbEnabled(this@SettingsActivity))
-            put("openRouterModel", OpenRouterKeyStore.getModel(this@SettingsActivity))
-            put("aiPageDirection", AppSettingsStore.getAiPageDirection(this@SettingsActivity))
-            put("aiDeleteSpeed", AppSettingsStore.getAiDeleteSpeed(this@SettingsActivity))
-            put("aiPageSpeed", AppSettingsStore.getAiPageSpeed(this@SettingsActivity))
+            put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date()))
+            put("settings", settingsObj)
+            put("homeMode", homeMode)
+            put("defaultFormat", defaultFormat)
+            put("deepScanEnabled", deepScanEnabled)
+            put("preferFullRes", preferFullRes)
+            put("filterMin200", filterMin200)
+            put("aiAutoCleanEnabled", aiAutoCleanEnabled)
+            put("aiAutoFolderEnabled", aiAutoFolderEnabled)
+            put("aiAutoImgbbEnabled", aiAutoImgbbEnabled)
+            put("openRouterModel", openRouterModel)
+            put("aiPageDirection", aiPageDirection)
+            put("aiDeleteSpeed", aiDeleteSpeed)
+            put("aiPageSpeed", aiPageSpeed)
             put("history", arr)
             put("visits", visits)
+            put("bookmarks", bookmarks)
+            put("folders", folders)
+            put("imgbbAlbums", imgbbAlbums)
+            put("imgbbItems", imgbbItems)
+            put("recentClosed", recentClosed)
+            put("aiCleanedLog", aiCleanedLog)
         }.toString(2)
     }
 
@@ -388,6 +552,10 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "لا يوجد JSON في الحافظة", Toast.LENGTH_SHORT).show()
             return
         }
+        restoreBackupFromJson(raw)
+    }
+
+    private fun restoreBackupFromJson(raw: String) {
         val backup = try {
             JSONObject(raw)
         } catch (_: Exception) {
@@ -398,23 +566,26 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "هذه النسخة ليست لتطبيق أفق للصور", Toast.LENGTH_LONG).show()
             return
         }
-        val history = backup.optJSONArray("history")
-        if (history == null) {
-            Toast.makeText(this, "لا يحتوي الملف على سجل قابل للاستعادة", Toast.LENGTH_LONG).show()
+        val schemaVersion = backup.optInt("schemaVersion", 0)
+        if (schemaVersion != 0 && schemaVersion != 1 && schemaVersion != 2) {
+            Toast.makeText(this, "إصدار النسخة الاحتياطية غير مدعوم", Toast.LENGTH_LONG).show()
             return
         }
-        val records = (0 until history.length()).mapNotNull { index ->
-            val item = history.optJSONObject(index) ?: return@mapNotNull null
-            DownloadRecord(
-                title = item.optString("title", "صورة"),
-                imageUrl = item.optString("imageUrl", ""),
-                pageUrl = item.optString("pageUrl", ""),
-                format = item.optString("format", "original"),
-                timestamp = item.optString("timestamp", "")
-            )
+        val settingsObj = backup.optJSONObject("settings")
+        val history = backup.optJSONArray("history")
+        val records = history?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                DownloadRecord(
+                    title = item.optString("title", "صورة"),
+                    imageUrl = item.optString("imageUrl", ""),
+                    pageUrl = item.optString("pageUrl", ""),
+                    format = item.optString("format", "original"),
+                    timestamp = item.optString("timestamp", "")
+                )
+            }
         }
-        val visitsArray = backup.optJSONArray("visits")
-        val visits = visitsArray?.let { array ->
+        val visits = backup.optJSONArray("visits")?.let { array ->
             (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
                 val url = item.optString("url", "").trim()
@@ -426,52 +597,163 @@ class SettingsActivity : AppCompatActivity() {
                 )
             }
         }
+        val bookmarks = backup.optJSONArray("bookmarks")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val url = item.optString("url", "").trim()
+                if (!url.startsWith("http://") && !url.startsWith("https://")) return@mapNotNull null
+                BookmarkEntry(
+                    title = item.optString("title", url),
+                    url = url,
+                    createdAt = item.optString("createdAt", "")
+                )
+            }
+        }
+        val folders = backup.optJSONArray("folders")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id", "").trim().ifBlank { "fld_${System.currentTimeMillis()}_$index" }
+                val title = item.optString("title", "").trim()
+                if (title.isEmpty()) return@mapNotNull null
+                val tagsArr = item.optJSONArray("tags") ?: JSONArray()
+                val tags = (0 until tagsArr.length()).mapNotNull { t ->
+                    tagsArr.optString(t).trim().removePrefix("#").takeIf { it.isNotEmpty() }
+                }.distinct()
+                val imgsCount = item.optInt("imageCount", item.optJSONArray("images")?.length() ?: 0).coerceAtLeast(0)
+                PixivFolderRecord(
+                    id = id,
+                    title = title,
+                    safeDirName = item.optString("safeDirName").ifBlank { PixivFoldersStore.toSafeDirName(title) },
+                    tags = tags,
+                    sourceUrl = item.optString("sourceUrl", ""),
+                    imageCount = imgsCount,
+                    updatedAt = item.optLong("updatedAt", System.currentTimeMillis()),
+                    author = item.optString("author", "")
+                )
+            }
+        }
+        val imgbbAlbums = backup.optJSONArray("imgbbAlbums")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id", "").trim()
+                val title = item.optString("title", "").trim()
+                if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
+                val rawAlbumUrl = item.optString("albumUrl")
+                    .ifBlank { item.optString("imgbbAlbumUrl") }
+                    .ifBlank { item.optString("url") }
+                    .trim()
+                val safeAlbumUrl = if (rawAlbumUrl.startsWith("http://") || rawAlbumUrl.startsWith("https://")) rawAlbumUrl else ""
+                ImgbbAlbumRecord(
+                    id = id,
+                    title = title.take(100),
+                    description = item.optString("description", "").trim().take(240),
+                    privacy = item.optString("privacy", "public").ifBlank { "public" },
+                    albumUrl = safeAlbumUrl,
+                    sourceKey = item.optString("sourceKey").ifBlank { item.optString("sourceFolderKey") }.trim().take(120)
+                )
+            }
+        }
+        val imgbbItems = backup.optJSONArray("imgbbItems")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id", "").trim()
+                val imageUrl = item.optString("imageUrl", item.optString("url", "")).trim()
+                if (id.isEmpty() || (!imageUrl.startsWith("http://") && !imageUrl.startsWith("https://"))) return@mapNotNull null
+                val sourceUrl = item.optString("sourceUrl", "").trim()
+                ImgbbItemRecord(
+                    id = id,
+                    title = item.optString("title", "صورة").trim().ifBlank { "صورة" },
+                    imageUrl = imageUrl,
+                    albumId = item.optString("albumId", "").trim(),
+                    sourceUrl = if (sourceUrl.startsWith("http://") || sourceUrl.startsWith("https://")) sourceUrl else ""
+                )
+            }
+        }
+        val recentClosed = backup.optJSONArray("recentClosed")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val url = item.optString("url", "").trim()
+                if (!url.startsWith("http://") && !url.startsWith("https://")) return@mapNotNull null
+                RecentClosedTabEntry(
+                    title = item.optString("title", url),
+                    url = url,
+                    closedAt = item.optString("closedAt", "")
+                )
+            }
+        }
+        val aiCleanedLog = backup.optJSONArray("aiCleanedLog")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val url = item.optString("url", "").trim()
+                AiCleanedRecord(
+                    title = item.optString("title", url).ifBlank { "عنصر محذوف" },
+                    url = if (url.startsWith("http://") || url.startsWith("https://")) url else "",
+                    reason = item.optString("reason", "تمت إزالة عنصر محذوف أو غير متاح"),
+                    source = item.optString("source", "pixiv_auto_clean"),
+                    cleanedAt = item.optString("cleanedAt", "")
+                )
+            }
+        }
+
+        val summary = buildString {
+            append("سيتم استعادة الإعدادات")
+            if (records != null) append("، ${records.size} تنزيل")
+            if (visits != null) append("، ${visits.size} زيارة")
+            if (bookmarks != null) append("، ${bookmarks.size} إشارة")
+            if (folders != null) append("، ${folders.size} مجلد")
+            if (imgbbAlbums != null) append("، ${imgbbAlbums.size} ألبوم ImgBB")
+            if (recentClosed != null) append("، ${recentClosed.size} تبويب مغلق")
+            if (aiCleanedLog != null) append("، ${aiCleanedLog.size} سجل تنظيف AI")
+            append(".")
+        }
+
         AlertDialog.Builder(this)
             .setTitle("استعادة النسخة الاحتياطية")
-            .setMessage("سيتم استبدال سجلات التنزيلات والزيارات والإعدادات ببيانات النسخة (${records.size} تنزيل، ${visits?.size ?: 0} زيارة).")
+            .setMessage(summary)
             .setPositiveButton("استعادة") { _, _ ->
-                val homeMode = backup.optString("homeMode")
+                fun optStr(key: String): String {
+                    val fromSettings = settingsObj?.optString(key).orEmpty()
+                    return fromSettings.ifBlank { backup.optString(key) }
+                }
+                fun hasKey(key: String): Boolean = (settingsObj?.has(key) == true) || backup.has(key)
+                fun optBool(key: String): Boolean {
+                    return if (settingsObj?.has(key) == true) settingsObj.optBoolean(key) else backup.optBoolean(key)
+                }
+
+                val homeMode = optStr("homeMode").ifBlank {
+                    val googleMode = optStr("defaultGoogleMode")
+                    if (googleMode == "images") "images" else ""
+                }
                 if (homeMode in setOf("google", "images", "pixiv")) {
                     AppSettingsStore.setHomeMode(this, homeMode)
                 }
-                val defaultFormat = backup.optString("defaultFormat")
+                val defaultFormat = optStr("defaultFormat")
                 if (defaultFormat in setOf("original", "jpeg", "png", "webp")) {
                     AppSettingsStore.setDefaultFormat(this, defaultFormat)
                 }
-                if (backup.has("deepScanEnabled")) {
-                    AppSettingsStore.setDeepScanEnabled(this, backup.optBoolean("deepScanEnabled"))
-                }
-                if (backup.has("preferFullRes")) {
-                    AppSettingsStore.setPreferFullRes(this, backup.optBoolean("preferFullRes"))
-                }
-                if (backup.has("filterMin200")) {
-                    AppSettingsStore.setFilterMin200(this, backup.optBoolean("filterMin200"))
-                }
-                if (backup.has("aiAutoCleanEnabled")) {
-                    AppSettingsStore.setAiAutoCleanEnabled(this, backup.optBoolean("aiAutoCleanEnabled"))
-                }
-                if (backup.has("aiAutoFolderEnabled")) {
-                    AppSettingsStore.setAiAutoFolderEnabled(this, backup.optBoolean("aiAutoFolderEnabled"))
-                }
-                if (backup.has("aiAutoImgbbEnabled")) {
-                    AppSettingsStore.setAiAutoImgbbEnabled(this, backup.optBoolean("aiAutoImgbbEnabled"))
-                }
-                val restoredModel = backup.optString("openRouterModel").trim()
-                if (restoredModel.isNotEmpty()) {
-                    OpenRouterKeyStore.saveModel(this, restoredModel)
-                }
-                if (backup.has("aiPageDirection")) {
-                    AppSettingsStore.setAiPageDirection(this, backup.optString("aiPageDirection"))
-                }
-                if (backup.has("aiDeleteSpeed")) {
-                    AppSettingsStore.setAiDeleteSpeed(this, backup.optString("aiDeleteSpeed"))
-                }
-                if (backup.has("aiPageSpeed")) {
-                    AppSettingsStore.setAiPageSpeed(this, backup.optString("aiPageSpeed"))
-                }
-                DownloadHistoryStore.replaceAll(this, records)
+                if (hasKey("deepScanEnabled")) AppSettingsStore.setDeepScanEnabled(this, optBool("deepScanEnabled"))
+                if (hasKey("preferFullRes")) AppSettingsStore.setPreferFullRes(this, optBool("preferFullRes"))
+                if (hasKey("filterMin200")) AppSettingsStore.setFilterMin200(this, optBool("filterMin200"))
+                if (hasKey("aiAutoCleanEnabled")) AppSettingsStore.setAiAutoCleanEnabled(this, optBool("aiAutoCleanEnabled"))
+                if (hasKey("aiAutoFolderEnabled")) AppSettingsStore.setAiAutoFolderEnabled(this, optBool("aiAutoFolderEnabled"))
+                if (hasKey("aiAutoImgbbEnabled")) AppSettingsStore.setAiAutoImgbbEnabled(this, optBool("aiAutoImgbbEnabled"))
+                val restoredModel = optStr("openRouterModel").trim()
+                if (restoredModel.isNotEmpty()) OpenRouterKeyStore.saveModel(this, restoredModel)
+                if (hasKey("aiPageDirection")) AppSettingsStore.setAiPageDirection(this, optStr("aiPageDirection"))
+                if (hasKey("aiDeleteSpeed")) AppSettingsStore.setAiDeleteSpeed(this, optStr("aiDeleteSpeed"))
+                if (hasKey("aiPageSpeed")) AppSettingsStore.setAiPageSpeed(this, optStr("aiPageSpeed"))
+
+                if (records != null) DownloadHistoryStore.replaceAll(this, records)
                 if (visits != null) BrowsingHistoryStore.replaceAll(this, visits)
-                Toast.makeText(this, "تمت استعادة السجل والإعدادات", Toast.LENGTH_LONG).show()
+                if (bookmarks != null) BookmarksStore.replaceAll(this, bookmarks)
+                if (folders != null) PixivFoldersStore.replaceAll(this, folders)
+                if (imgbbAlbums != null || imgbbItems != null) {
+                    ImgbbAlbumsStore.replaceAll(this, albums = imgbbAlbums, items = imgbbItems)
+                }
+                if (recentClosed != null) RecentClosedStore.replaceAll(this, recentClosed)
+                if (aiCleanedLog != null) AiCleanedLogStore.replaceAll(this, aiCleanedLog)
+
+                Toast.makeText(this, "تمت استعادة النسخة الاحتياطية الكاملة بنجاح", Toast.LENGTH_LONG).show()
                 recreate()
             }
             .setNegativeButton("إلغاء", null)
