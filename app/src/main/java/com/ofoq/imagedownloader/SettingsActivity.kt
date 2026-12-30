@@ -41,6 +41,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var btnPrefFmtJpg: Button
     private lateinit var btnPrefFmtPng: Button
     private lateinit var btnPrefFmtWebp: Button
+    private lateinit var btnAiQualityBest: Button
+    private lateinit var btnAiQualityLowest: Button
     private var pendingExportJson: String = ""
 
     private val exportBackupFileLauncher = registerForActivityResult(
@@ -124,6 +126,18 @@ class SettingsActivity : AppCompatActivity() {
         swAiAutoClean.setOnCheckedChangeListener { _, checked ->
             AppSettingsStore.setAiAutoCleanEnabled(this, checked)
         }
+
+        btnAiQualityBest = findViewById(R.id.btnAiQualityBest)
+        btnAiQualityLowest = findViewById(R.id.btnAiQualityLowest)
+        btnAiQualityBest.setOnClickListener {
+            AppSettingsStore.setAiAutoQualityMode(this, "best")
+            refreshAiQualityButtons()
+        }
+        btnAiQualityLowest.setOnClickListener {
+            AppSettingsStore.setAiAutoQualityMode(this, "lowest")
+            refreshAiQualityButtons()
+        }
+        refreshAiQualityButtons()
 
         btnPrefGoogle = findViewById(R.id.btnPrefGoogle)
         btnPrefImages = findViewById(R.id.btnPrefImages)
@@ -366,6 +380,18 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshAiQualityButtons() {
+        val mode = AppSettingsStore.getAiAutoQualityMode(this)
+        listOf(
+            "best" to btnAiQualityBest,
+            "lowest" to btnAiQualityLowest
+        ).forEach { (id, btn) ->
+            val active = id == mode
+            btn.setBackgroundResource(if (active) R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
+            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#E4E4E7"))
+        }
+    }
+
     private fun refreshFormatButtons() {
         val fmt = AppSettingsStore.getDefaultFormat(this)
         listOf(
@@ -494,6 +520,7 @@ class SettingsActivity : AppCompatActivity() {
         val aiAutoCleanEnabled = AppSettingsStore.isAiAutoCleanEnabled(this)
         val aiAutoFolderEnabled = AppSettingsStore.isAiAutoFolderEnabled(this)
         val aiAutoImgbbEnabled = AppSettingsStore.isAiAutoImgbbEnabled(this)
+        val aiAutoQualityMode = AppSettingsStore.getAiAutoQualityMode(this)
         val openRouterModel = OpenRouterKeyStore.getModel(this)
         val aiPageDirection = AppSettingsStore.getAiPageDirection(this)
         val aiDeleteSpeed = AppSettingsStore.getAiDeleteSpeed(this)
@@ -509,6 +536,7 @@ class SettingsActivity : AppCompatActivity() {
             put("aiAutoCleanEnabled", aiAutoCleanEnabled)
             put("aiAutoFolderEnabled", aiAutoFolderEnabled)
             put("aiAutoImgbbEnabled", aiAutoImgbbEnabled)
+            put("aiAutoQualityMode", aiAutoQualityMode)
             put("openRouterModel", openRouterModel)
             put("aiPageDirection", aiPageDirection)
             put("aiDeleteSpeed", aiDeleteSpeed)
@@ -529,6 +557,7 @@ class SettingsActivity : AppCompatActivity() {
             put("aiAutoCleanEnabled", aiAutoCleanEnabled)
             put("aiAutoFolderEnabled", aiAutoFolderEnabled)
             put("aiAutoImgbbEnabled", aiAutoImgbbEnabled)
+            put("aiAutoQualityMode", aiAutoQualityMode)
             put("openRouterModel", openRouterModel)
             put("aiPageDirection", aiPageDirection)
             put("aiDeleteSpeed", aiDeleteSpeed)
@@ -737,6 +766,10 @@ class SettingsActivity : AppCompatActivity() {
                 if (hasKey("aiAutoCleanEnabled")) AppSettingsStore.setAiAutoCleanEnabled(this, optBool("aiAutoCleanEnabled"))
                 if (hasKey("aiAutoFolderEnabled")) AppSettingsStore.setAiAutoFolderEnabled(this, optBool("aiAutoFolderEnabled"))
                 if (hasKey("aiAutoImgbbEnabled")) AppSettingsStore.setAiAutoImgbbEnabled(this, optBool("aiAutoImgbbEnabled"))
+                val restoredAiQuality = optStr("aiAutoQualityMode")
+                if (restoredAiQuality in setOf("best", "lowest")) {
+                    AppSettingsStore.setAiAutoQualityMode(this, restoredAiQuality)
+                }
                 val restoredModel = optStr("openRouterModel").trim()
                 if (restoredModel.isNotEmpty()) OpenRouterKeyStore.saveModel(this, restoredModel)
                 if (hasKey("aiPageDirection")) AppSettingsStore.setAiPageDirection(this, optStr("aiPageDirection"))

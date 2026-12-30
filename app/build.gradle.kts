@@ -4,7 +4,7 @@ plugins {
 }
 
 val githubRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-val generatedVersionCode = maxOf(3013, 3000 + githubRunNumber)
+val generatedVersionCode = maxOf(3014, 3000 + githubRunNumber)
 val stableKeystorePath = System.getenv("OFOQ_KEYSTORE_PATH")
     ?.takeIf { it.isNotBlank() }
     ?: throw GradleException("OFOQ_KEYSTORE_PATH is required. Build with the permanent OfoqSmart signing keystore.")
@@ -27,7 +27,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = generatedVersionCode
-        versionName = "3.0.13"
+        versionName = "3.0.14"
     }
 
     buildFeatures {

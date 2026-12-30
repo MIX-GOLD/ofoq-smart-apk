@@ -398,22 +398,29 @@ class GalleryActivity : AppCompatActivity() {
             llGalleryAiCursorWrap.animate().cancel()
             llGalleryAiCursorWrap.visibility = View.GONE
         }
+        if (::tvGalleryAiCursorLabel.isInitialized) {
+            tvGalleryAiCursorLabel.animate().cancel()
+            tvGalleryAiCursorLabel.visibility = View.GONE
+        }
     }
 
     private fun animateGalleryCursorTo(targetView: View, label: String = "اختيار · تحديد الصورة", clicking: Boolean = true) {
         if (!::llGalleryAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
         val parent = llGalleryAiCursorWrap.parent as? View ?: return
+        val density = resources.displayMetrics.density
         val parentLoc = IntArray(2)
         val targetLoc = IntArray(2)
         parent.getLocationOnScreen(parentLoc)
         targetView.getLocationOnScreen(targetLoc)
-        val cw = llGalleryAiCursorWrap.width.takeIf { it > 0 }?.toFloat() ?: (160f * resources.displayMetrics.density)
-        val ch = llGalleryAiCursorWrap.height.takeIf { it > 0 }?.toFloat() ?: (48f * resources.displayMetrics.density)
-        val tx = (targetLoc[0] - parentLoc[0] + targetView.width / 2f - 17f * resources.displayMetrics.density)
-            .coerceIn(4f, (parent.width - cw - 4f).coerceAtLeast(4f))
-        val ty = (targetLoc[1] - parentLoc[1] + targetView.height / 2f - 17f * resources.displayMetrics.density)
-            .coerceIn(4f, (parent.height - ch - 4f).coerceAtLeast(4f))
-        tvGalleryAiCursorLabel.text = label
+        val cursorSize = llGalleryAiCursorWrap.width.takeIf { it > 0 }?.toFloat() ?: (34f * density)
+        val targetCenterX = (targetLoc[0] - parentLoc[0]) + targetView.width / 2f
+        val targetCenterY = (targetLoc[1] - parentLoc[1]) + targetView.height / 2f
+        // Center the reticle directly over the target control (no label-width offset clamping in RTL)
+        val tx = (targetCenterX - cursorSize / 2f)
+            .coerceIn(0f, (parent.width - cursorSize).coerceAtLeast(0f))
+        val ty = (targetCenterY - cursorSize / 2f)
+            .coerceIn(0f, (parent.height - cursorSize).coerceAtLeast(0f))
+
         viewGalleryAiCursor.setImageResource(
             if (clicking) R.drawable.ic_smart_cursor_active else R.drawable.ic_smart_cursor
         )
@@ -430,7 +437,34 @@ class GalleryActivity : AppCompatActivity() {
             llGalleryAiCursorWrap.y = ty
             llGalleryAiCursorWrap.visibility = View.VISIBLE
         } else {
-            llGalleryAiCursorWrap.animate().x(tx).y(ty).setDuration(360L).start()
+            llGalleryAiCursorWrap.animate().x(tx).y(ty).setDuration(260L).start()
+        }
+
+        if (::tvGalleryAiCursorLabel.isInitialized) {
+            tvGalleryAiCursorLabel.text = label
+            val maxLabelW = (parent.width - 16f * density).toInt().coerceAtLeast(60)
+            tvGalleryAiCursorLabel.measure(
+                View.MeasureSpec.makeMeasureSpec(maxLabelW, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val lw = tvGalleryAiCursorLabel.measuredWidth.toFloat()
+            val lh = tvGalleryAiCursorLabel.measuredHeight.toFloat()
+            val gap = 6f * density
+            val placeLeft = targetCenterX > parent.width / 2f
+            val lx = if (placeLeft) {
+                (tx - lw - gap).coerceIn(6f * density, (parent.width - lw - 6f * density).coerceAtLeast(6f * density))
+            } else {
+                (tx + cursorSize + gap).coerceIn(6f * density, (parent.width - lw - 6f * density).coerceAtLeast(6f * density))
+            }
+            val ly = (targetCenterY - lh / 2f)
+                .coerceIn(6f * density, (parent.height - lh - 6f * density).coerceAtLeast(6f * density))
+            if (tvGalleryAiCursorLabel.visibility != View.VISIBLE) {
+                tvGalleryAiCursorLabel.x = lx
+                tvGalleryAiCursorLabel.y = ly
+                tvGalleryAiCursorLabel.visibility = View.VISIBLE
+            } else {
+                tvGalleryAiCursorLabel.animate().x(lx).y(ly).setDuration(260L).start()
+            }
         }
     }
 
@@ -696,25 +730,29 @@ class GalleryActivity : AppCompatActivity() {
         val waitTask = Runnable {
             if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@Runnable
 
+            val preferredAiQuality = AppSettingsStore.getAiAutoQualityMode(this)
             priorityMode = "order"
             filenameRule = "custom"
             selectedFormat = "original"
             hideAdsAndIcons = true
             removeDuplicates = true
-            duplicateQualityMode = "best"
+            duplicateQualityMode = preferredAiQuality
 
             AppSettingsStore.setDefaultFormat(this, selectedFormat)
             saveGalleryPrefs()
 
             val mergedCandidates = (AppSessionData.pendingPixivArtworkImageUrls + allImages).distinct()
-            val probeCandidates = prefilterCandidatesForDimensionProbe(mergedCandidates)
-            awaitBatchDimensionsThenProceed(probeCandidates) {
+            val probeCandidates = prefilterCandidatesForDimensionProbe(mergedCandidates, preferredAiQuality)
+            awaitBatchDimensionsThenProceed(
+                candidates = probeCandidates,
+                preferOriginalWait = preferredAiQuality != "lowest"
+            ) {
                 if (isFinishing || isDestroyed || !autoSelectAndOpenOptionsStarted) return@awaitBatchDimensionsThenProceed
 
-                val targets = filterCleanTargetsForAiAuto(mergedCandidates)
+                val targets = filterCleanTargetsForAiAuto(mergedCandidates, preferredAiQuality)
                 if (targets.isEmpty()) {
                     finishGalleryAiAutoFlow()
-                    showGalleryNotice("AI Auto: لا توجد صور أصلية بعد تنقية الإعلانات والأيقونات", 3400L)
+                    showGalleryNotice("AI Auto: لا توجد صور صالحة بعد تنقية الإعلانات والأيقونات", 3400L)
                     return@awaitBatchDimensionsThenProceed
                 }
 
@@ -726,7 +764,8 @@ class GalleryActivity : AppCompatActivity() {
                 updateHeaderTitle()
                 updateSelectionUi()
                 updateStatsUi()
-                showAiTaskStrip("تنقية الدفعة: ${targets.size} صورة أصلية (تمت إزالة التكرار والأيقونات)")
+                val qualityBadge = if (preferredAiQuality == "lowest") "أقل جودة · توفير البيانات" else "أعلى جودة"
+                showAiTaskStrip("تنقية الدفعة: ${targets.size} صورة ($qualityBadge)")
 
                 tvTitle.text = "AI Auto: فحص الصور..."
                 analyzePixivImageSet(targets) {
@@ -739,7 +778,10 @@ class GalleryActivity : AppCompatActivity() {
         autoDownloadHandler.postDelayed(waitTask, 900L)
     }
 
-    private fun prefilterCandidatesForDimensionProbe(rawUrls: List<String>): List<String> {
+    private fun prefilterCandidatesForDimensionProbe(
+        rawUrls: List<String>,
+        qualityMode: String = AppSettingsStore.getAiAutoQualityMode(this)
+    ): List<String> {
         val unique = rawUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (unique.isEmpty()) return emptyList()
         val isPixivArtworkPage = pageUrl.contains("pixiv.net", ignoreCase = true) &&
@@ -751,12 +793,24 @@ class GalleryActivity : AppCompatActivity() {
             unique
         }
         val cleaned = scoped.filterNot { isLikelyAdOrIcon(it) }
-        return (if (cleaned.isNotEmpty()) cleaned else scoped).take(60)
+        val pool = if (cleaned.isNotEmpty()) cleaned else scoped
+        // Data-saver mode: skip probing multi-MB img-original URLs when a lighter preview already exists
+        val lightFiltered = if (qualityMode == "lowest") {
+            val groups = pool.groupBy { getDuplicateGroupKey(it).ifEmpty { it } }
+            groups.values.flatMap { bucket ->
+                val lighter = bucket.filter { inferUrlQualityTier(it) < 4 }
+                if (lighter.isNotEmpty()) lighter else bucket
+            }
+        } else {
+            pool
+        }
+        return lightFiltered.take(60)
     }
 
     private fun awaitBatchDimensionsThenProceed(
         candidates: List<String>,
         maxWaitMs: Long = 12000L,
+        preferOriginalWait: Boolean = true,
         onReady: () -> Unit
     ) {
         if (candidates.isEmpty()) {
@@ -804,7 +858,7 @@ class GalleryActivity : AppCompatActivity() {
                     (dims == null || dims.first <= 0 || dims.second <= 0) && !failedUrls.contains(url)
                 }
                 val resolved = total - unresolved.size
-                val hasPendingOriginal = unresolved.any { inferUrlQualityTier(it) >= 4 }
+                val hasPendingOriginal = preferOriginalWait && unresolved.any { inferUrlQualityTier(it) >= 4 }
                 val effectiveMaxWaitMs = if (hasPendingOriginal) maxOf(maxWaitMs, 20000L) else maxWaitMs
                 val elapsed = System.currentTimeMillis() - startMs
                 tvTitle.text = "تحميل: \u202A$resolved / $total\u202C"
@@ -1011,27 +1065,58 @@ class GalleryActivity : AppCompatActivity() {
         }
 
         rvGallery.smoothScrollToPosition(position)
-        val tapTask = Runnable {
-            if (!humanAutoSelectionRunning || isFinishing || isDestroyed) return@Runnable
-            val currentPosition = visibleImages.indexOf(imageUrl)
-            if (currentPosition >= 0 && !selectedUrls.contains(imageUrl)) {
+        var settleAttempts = 0
+        val tapTask = object : Runnable {
+            override fun run() {
+                if (!humanAutoSelectionRunning || isFinishing || isDestroyed) return
+                if (rvGallery.scrollState != RecyclerView.SCROLL_STATE_IDLE && settleAttempts < 5) {
+                    settleAttempts++
+                    humanAutoSelectionTask = this
+                    autoDownloadHandler.postDelayed(this, 140L)
+                    return
+                }
+                val currentPosition = visibleImages.indexOf(imageUrl)
+                if (currentPosition < 0 || selectedUrls.contains(imageUrl)) {
+                    humanAutoSelectionIndex++
+                    tvTitle.text = "تحديد: \u202A$humanAutoSelectionIndex / $total\u202C"
+                    showAiTaskStrip("AI Auto يحدد الصور... (\u202A$humanAutoSelectionIndex / $total\u202C)")
+                    val humanPauseMs = 1800L + ((humanAutoSelectionIndex * 173L) % 601L)
+                    scheduleNextHumanAutoSelection(humanPauseMs)
+                    return
+                }
+
                 val holder = rvGallery.findViewHolderForAdapterPosition(currentPosition) as? GalleryViewHolder
                 if (holder != null && holder.boundUrl == imageUrl) {
-                    animateGalleryCursorTo(holder.btnCheck, "اختيار · صورة رقم ${currentPosition + 1}", true)
-                    holder.btnCheck.performClick()
+                    animateGalleryCursorTo(holder.btnCheck, "اختيار · صورة رقم ${currentPosition + 1}", false)
+                    val clickTask = Runnable {
+                        if (!humanAutoSelectionRunning || isFinishing || isDestroyed) return@Runnable
+                        val settledHolder = rvGallery.findViewHolderForAdapterPosition(currentPosition) as? GalleryViewHolder
+                        if (settledHolder != null && settledHolder.boundUrl == imageUrl) {
+                            animateGalleryCursorTo(settledHolder.btnCheck, "نقر · صورة رقم ${currentPosition + 1}", true)
+                            settledHolder.btnCheck.performClick()
+                        } else {
+                            handleCardSelectOrRange(currentPosition, imageUrl)
+                        }
+                        humanAutoSelectionIndex++
+                        tvTitle.text = "تحديد: \u202A$humanAutoSelectionIndex / $total\u202C"
+                        showAiTaskStrip("AI Auto يحدد الصور... (\u202A$humanAutoSelectionIndex / $total\u202C)")
+                        val humanPauseMs = 1900L + ((humanAutoSelectionIndex * 173L) % 601L)
+                        scheduleNextHumanAutoSelection(humanPauseMs)
+                    }
+                    humanAutoSelectionTask = clickTask
+                    autoDownloadHandler.postDelayed(clickTask, 420L)
                 } else {
                     handleCardSelectOrRange(currentPosition, imageUrl)
+                    humanAutoSelectionIndex++
+                    tvTitle.text = "تحديد: \u202A$humanAutoSelectionIndex / $total\u202C"
+                    showAiTaskStrip("AI Auto يحدد الصور... (\u202A$humanAutoSelectionIndex / $total\u202C)")
+                    val humanPauseMs = 1900L + ((humanAutoSelectionIndex * 173L) % 601L)
+                    scheduleNextHumanAutoSelection(humanPauseMs)
                 }
             }
-
-            humanAutoSelectionIndex++
-            tvTitle.text = "تحديد: \u202A$humanAutoSelectionIndex / $total\u202C"
-            showAiTaskStrip("AI Auto يحدد الصور... (\u202A$humanAutoSelectionIndex / $total\u202C)")
-            val humanPauseMs = 2200L + ((humanAutoSelectionIndex * 173L) % 701L)
-            scheduleNextHumanAutoSelection(humanPauseMs)
         }
         humanAutoSelectionTask = tapTask
-        autoDownloadHandler.postDelayed(tapTask, 600L)
+        autoDownloadHandler.postDelayed(tapTask, 450L)
     }
 
     private fun finishHumanAutoSelection() {
@@ -1159,7 +1244,10 @@ class GalleryActivity : AppCompatActivity() {
         return false
     }
 
-    private fun filterCleanTargetsForAiAuto(rawUrls: List<String>): List<String> {
+    private fun filterCleanTargetsForAiAuto(
+        rawUrls: List<String>,
+        qualityMode: String = AppSettingsStore.getAiAutoQualityMode(this)
+    ): List<String> {
         val unique = rawUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (unique.isEmpty()) return emptyList()
         val isPixivArtworkPage = pageUrl.contains("pixiv.net", ignoreCase = true) &&
@@ -1174,7 +1262,7 @@ class GalleryActivity : AppCompatActivity() {
 
         val noJunk = artworkOnly.filterNot { isLikelyAdOrIcon(it) }
         val pool = if (noJunk.isNotEmpty()) noJunk else artworkOnly
-        val (deduped, removedCount) = deduplicateUrls(pool, "best")
+        val (deduped, removedCount) = deduplicateUrls(pool, qualityMode)
         detectedDuplicateCount = removedCount
         return if (deduped.isNotEmpty()) deduped else pool
     }
@@ -3624,10 +3712,13 @@ class GalleryActivity : AppCompatActivity() {
             applyCardThumbSizing(holder, url)
 
             val isSel = selectedUrls.contains(url)
-            holder.viewSelectedBorder.visibility = if (isSel) View.VISIBLE else View.GONE
-            holder.itemView.setBackgroundResource(
-                if (isSel) R.drawable.bg_gallery_card_selected else R.drawable.bg_gallery_card
-            )
+            holder.viewSelectedBorder.visibility = View.GONE
+            holder.itemView.setBackgroundResource(R.drawable.bg_gallery_card)
+            holder.itemView.foreground = if (isSel) {
+                holder.itemView.context.getDrawable(R.drawable.bg_selected_ring)
+            } else {
+                null
+            }
             holder.btnCheck.alpha = if (isSel) 1.0f else 0.50f
             holder.btnCheck.setBackgroundResource(
                 if (isSel) R.drawable.bg_circle_check_selected else R.drawable.bg_circle_overlay

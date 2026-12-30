@@ -210,6 +210,7 @@ object AppSettingsStore {
     private const val KEY_AI_AUTO_FOLDER = "ai_auto_folder_enabled"
     private const val KEY_AI_AUTO_MODE = "ai_auto_mode"
     private const val KEY_AI_AUTO_IMGBB = "ai_auto_imgbb_album_enabled"
+    private const val KEY_AI_AUTO_QUALITY_MODE = "ai_auto_quality_mode"
     private const val KEY_IMGBB_PROFILE_URL = "imgbb_profile_url"
     private const val KEY_AI_TAGS_API_URL = "ai_tags_api_url"
     private const val KEY_GAL_HIDE_ADS = "gallery_hide_ads"
@@ -253,6 +254,18 @@ object AppSettingsStore {
     fun setDefaultFormat(context: Context, fmt: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_DEFAULT_FORMAT, fmt).apply()
+    }
+
+    fun getAiAutoQualityMode(context: Context): String {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_AI_AUTO_QUALITY_MODE, "best") ?: "best"
+        return if (raw == "lowest") "lowest" else "best"
+    }
+
+    fun setAiAutoQualityMode(context: Context, mode: String) {
+        val safe = if (mode == "lowest") "lowest" else "best"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_AI_AUTO_QUALITY_MODE, safe).apply()
     }
 
     fun isDeepScanEnabled(context: Context): Boolean =
