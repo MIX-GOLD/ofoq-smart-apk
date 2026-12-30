@@ -1986,27 +1986,55 @@ class GalleryActivity : AppCompatActivity() {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_download_options)
         dialog.window?.apply {
-            val maxHeight = (resources.displayMetrics.heightPixels * 0.86f).toInt()
+            val maxHeight = (resources.displayMetrics.heightPixels * 0.88f).toInt()
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, maxHeight)
             setGravity(Gravity.BOTTOM)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         }
 
-        val rbOrder = dialog.findViewById<RadioButton>(R.id.rbPriorityOrder)
-        val rbSpeed = dialog.findViewById<RadioButton>(R.id.rbPrioritySpeed)
-        val rbDef = dialog.findViewById<RadioButton>(R.id.rbNameDefault)
-        val rbOrig = dialog.findViewById<RadioButton>(R.id.rbNameOriginal)
-        val rbCustom = dialog.findViewById<RadioButton>(R.id.rbNameCustom)
-        val rbTemplate = dialog.findViewById<RadioButton>(R.id.rbNameTemplate)
+        dialog.findViewById<TextView>(R.id.tvOptionsTargetCount)?.text = "${targets.size} صورة"
 
-        val rbExtOrig = dialog.findViewById<RadioButton>(R.id.rbExtOriginal)
-        val rbExtJpg = dialog.findViewById<RadioButton>(R.id.rbExtJpg)
-        val rbExtPng = dialog.findViewById<RadioButton>(R.id.rbExtPng)
-        val rbExtWebp = dialog.findViewById<RadioButton>(R.id.rbExtWebp)
+        val rowOrder = dialog.findViewById<View>(R.id.rowPriorityOrder)
+        val rowSpeed = dialog.findViewById<View>(R.id.rowPrioritySpeed)
+        val rowDef = dialog.findViewById<View>(R.id.rowNameDefault)
+        val rowOrig = dialog.findViewById<View>(R.id.rowNameOriginal)
+        val rowCustom = dialog.findViewById<View>(R.id.rowNameCustom)
+        val rowTemplate = dialog.findViewById<View>(R.id.rowNameTemplate)
+
+        val rowExtOrig = dialog.findViewById<View>(R.id.rowExtOriginal)
+        val rowExtJpg = dialog.findViewById<View>(R.id.rowExtJpg)
+        val rowExtPng = dialog.findViewById<View>(R.id.rowExtPng)
+        val rowExtWebp = dialog.findViewById<View>(R.id.rowExtWebp)
+
+        val ivRadioOrder = dialog.findViewById<ImageView>(R.id.ivRadioPriorityOrder)
+        val ivRadioSpeed = dialog.findViewById<ImageView>(R.id.ivRadioPrioritySpeed)
+        val ivRadioDef = dialog.findViewById<ImageView>(R.id.ivRadioNameDefault)
+        val ivRadioOrig = dialog.findViewById<ImageView>(R.id.ivRadioNameOriginal)
+        val ivRadioCustom = dialog.findViewById<ImageView>(R.id.ivRadioNameCustom)
+        val ivRadioTemplate = dialog.findViewById<ImageView>(R.id.ivRadioNameTemplate)
+
+        val ivRadioExtOrig = dialog.findViewById<ImageView>(R.id.ivRadioExtOriginal)
+        val ivRadioExtJpg = dialog.findViewById<ImageView>(R.id.ivRadioExtJpg)
+        val ivRadioExtPng = dialog.findViewById<ImageView>(R.id.ivRadioExtPng)
+        val ivRadioExtWebp = dialog.findViewById<ImageView>(R.id.ivRadioExtWebp)
 
         val tvPrevDef = dialog.findViewById<TextView>(R.id.tvPreviewDefault)
         val tvPrevOrig = dialog.findViewById<TextView>(R.id.tvPreviewOriginal)
         val tvPrevCustom = dialog.findViewById<TextView>(R.id.tvPreviewCustom)
         val tvPrevTemplate = dialog.findViewById<TextView>(R.id.tvPreviewTemplate)
+
+        fun setOptionRowState(row: View, radio: ImageView, selected: Boolean, highlightCard: Boolean = true) {
+            radio.setImageResource(
+                if (selected) R.drawable.bg_radio_selected else R.drawable.bg_radio_unselected
+            )
+            if (highlightCard) {
+                if (selected) {
+                    row.setBackgroundResource(R.drawable.bg_options_row_selected)
+                } else {
+                    row.setBackgroundColor(Color.TRANSPARENT)
+                }
+            }
+        }
 
         fun refreshOptionPreviews() {
             val sampleUrl = targets.firstOrNull() ?: "https://i.pximg.net/p0_master1200.jpg"
@@ -2018,32 +2046,36 @@ class GalleryActivity : AppCompatActivity() {
             tvPrevCustom.text = "${sanitizeFilePart(customPrefix.ifBlank { "prefix" }, 40)}${nStr}.$extLabel"
             tvPrevTemplate.text = renderTemplateBaseName(filenameTemplate, sampleUrl, 0) + ".$extLabel"
 
-            rbOrder.isChecked = priorityMode == "order"
-            rbSpeed.isChecked = priorityMode == "speed"
-            rbDef.isChecked = filenameRule == "default"
-            rbOrig.isChecked = filenameRule == "original"
-            rbCustom.isChecked = filenameRule == "custom"
-            rbTemplate.isChecked = filenameRule == "template"
+            setOptionRowState(rowOrder, ivRadioOrder, priorityMode == "order", highlightCard = false)
+            setOptionRowState(rowSpeed, ivRadioSpeed, priorityMode == "speed", highlightCard = false)
 
-            rbExtOrig.isChecked = selectedFormat == "original"
-            rbExtJpg.isChecked = selectedFormat == "jpeg"
-            rbExtPng.isChecked = selectedFormat == "png"
-            rbExtWebp.isChecked = selectedFormat == "webp"
+            setOptionRowState(rowDef, ivRadioDef, filenameRule == "default", highlightCard = true)
+            setOptionRowState(rowOrig, ivRadioOrig, filenameRule == "original", highlightCard = true)
+            setOptionRowState(rowCustom, ivRadioCustom, filenameRule == "custom", highlightCard = true)
+            setOptionRowState(rowTemplate, ivRadioTemplate, filenameRule == "template", highlightCard = true)
+
+            setOptionRowState(rowExtOrig, ivRadioExtOrig, selectedFormat == "original", highlightCard = true)
+            setOptionRowState(rowExtJpg, ivRadioExtJpg, selectedFormat == "jpeg", highlightCard = true)
+            setOptionRowState(rowExtPng, ivRadioExtPng, selectedFormat == "png", highlightCard = true)
+            setOptionRowState(rowExtWebp, ivRadioExtWebp, selectedFormat == "webp", highlightCard = true)
         }
 
-        rbOrder.setOnClickListener { priorityMode = "order"; saveGalleryPrefs(); refreshOptionPreviews() }
-        rbSpeed.setOnClickListener { priorityMode = "speed"; saveGalleryPrefs(); refreshOptionPreviews() }
-        rbDef.setOnClickListener { filenameRule = "default"; saveGalleryPrefs(); refreshOptionPreviews() }
-        rbOrig.setOnClickListener { filenameRule = "original"; saveGalleryPrefs(); refreshOptionPreviews() }
-        rbCustom.setOnClickListener { filenameRule = "custom"; saveGalleryPrefs(); refreshOptionPreviews() }
-        rbTemplate.setOnClickListener { filenameRule = "template"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rowOrder.setOnClickListener { priorityMode = "order"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rowSpeed.setOnClickListener { priorityMode = "speed"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rowDef.setOnClickListener { filenameRule = "default"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rowOrig.setOnClickListener { filenameRule = "original"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rowCustom.setOnClickListener { filenameRule = "custom"; saveGalleryPrefs(); refreshOptionPreviews() }
+        rowTemplate.setOnClickListener { filenameRule = "template"; saveGalleryPrefs(); refreshOptionPreviews() }
 
-        rbExtOrig.setOnClickListener { selectedFormat = "original"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
-        rbExtJpg.setOnClickListener { selectedFormat = "jpeg"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
-        rbExtPng.setOnClickListener { selectedFormat = "png"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
-        rbExtWebp.setOnClickListener { selectedFormat = "webp"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
+        rowExtOrig.setOnClickListener { selectedFormat = "original"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
+        rowExtJpg.setOnClickListener { selectedFormat = "jpeg"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
+        rowExtPng.setOnClickListener { selectedFormat = "png"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
+        rowExtWebp.setOnClickListener { selectedFormat = "webp"; AppSettingsStore.setDefaultFormat(this, selectedFormat); refreshOptionPreviews() }
 
         dialog.findViewById<ImageButton>(R.id.btnEditCustomName).setOnClickListener {
+            filenameRule = "custom"
+            saveGalleryPrefs()
+            refreshOptionPreviews()
             val generatedPrefix = if (aiAutoFilenameEditorPending) {
                 aiAutoFilenameEditorPending = false
                 aiSuggestedFilenamePrefix
@@ -2064,6 +2096,9 @@ class GalleryActivity : AppCompatActivity() {
             }
         }
         dialog.findViewById<ImageButton>(R.id.btnEditTemplateName).setOnClickListener {
+            filenameRule = "template"
+            saveGalleryPrefs()
+            refreshOptionPreviews()
             showTemplateEditorDialog {
                 filenameRule = "template"
                 saveGalleryPrefs()
@@ -2105,7 +2140,7 @@ class GalleryActivity : AppCompatActivity() {
             aiAutoFilenameEditorOpened = true
             autoDownloadHandler.postDelayed({
                 if (!isFinishing && !isDestroyed && dialog.isShowing) {
-                    rbCustom.performClick()
+                    rowCustom.performClick()
                     autoDownloadHandler.postDelayed({
                         if (!isFinishing && !isDestroyed && dialog.isShowing && autoSelectAndOpenOptionsStarted) {
                             dialog.findViewById<ImageButton>(R.id.btnEditCustomName).performClick()
