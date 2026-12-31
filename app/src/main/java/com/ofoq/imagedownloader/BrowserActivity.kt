@@ -2560,10 +2560,8 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (AppSessionData.clearScanStateOnBrowserResume) {
+        if (AppSessionData.clearScanStateOnBrowserResume || !AppSessionData.isGalleryOpen) {
             resetCurrentTabScanState()
-        } else if (!AppSessionData.isGalleryOpen) {
-            updateFabCountUi(0, false)
         }
         refreshAiAutoUi()
         scheduleAiAutoPollIfNeeded()

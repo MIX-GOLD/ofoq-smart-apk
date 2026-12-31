@@ -326,8 +326,18 @@ class GalleryActivity : AppCompatActivity() {
         }
     }
 
+    override fun finish() {
+        if (!isChangingConfigurations) {
+            AppSessionData.clearLiveScanState()
+        }
+        super.finish()
+    }
+
     override fun onPause() {
         saveGalleryPrefs()
+        if (isFinishing && !isChangingConfigurations) {
+            AppSessionData.clearLiveScanState()
+        }
         super.onPause()
     }
 
@@ -359,7 +369,9 @@ class GalleryActivity : AppCompatActivity() {
             if (isGalleryAiAutoFlowActive() && !AppSessionData.pendingFreeimageAutoUpload) {
                 AppSessionData.aiAutoTaskRunning = false
             }
-            AppSessionData.clearLiveScanState()
+            if (!isChangingConfigurations) {
+                AppSessionData.clearLiveScanState()
+            }
             worker.shutdownNow()
         }
         AppSessionData.liveScanListener = null
