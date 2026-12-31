@@ -78,6 +78,7 @@
     "app/src/main/res/drawable/bg_smart_cursor_label.xml",
     "app/src/main/res/drawable/bg_smart_reticle.xml",
     "app/src/main/res/drawable/bg_smart_reticle_active.xml",
+    "app/src/main/res/drawable/bg_smart_ripple.xml",
     "app/src/main/res/drawable/bg_switch_thumb.xml",
     "app/src/main/res/drawable/bg_switch_track.xml",
     "app/src/main/res/drawable/bg_switcher_card.xml",

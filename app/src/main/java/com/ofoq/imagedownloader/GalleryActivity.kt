@@ -24,7 +24,11 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -139,6 +143,7 @@ class GalleryActivity : AppCompatActivity() {
     private lateinit var pbGalleryAiTask: ProgressBar
     private lateinit var tvGalleryAiTaskText: TextView
     private lateinit var llGalleryAiCursorWrap: View
+    private lateinit var viewGalleryAiRipple: View
     private lateinit var viewGalleryAiReticle: View
     private lateinit var viewGalleryAiCursor: ImageView
     private lateinit var tvGalleryAiCursorLabel: TextView
@@ -239,6 +244,7 @@ class GalleryActivity : AppCompatActivity() {
         pbGalleryAiTask = findViewById(R.id.pbGalleryAiTask)
         tvGalleryAiTaskText = findViewById(R.id.tvGalleryAiTaskText)
         llGalleryAiCursorWrap = findViewById(R.id.llGalleryAiCursorWrap)
+        viewGalleryAiRipple = findViewById(R.id.viewGalleryAiRipple)
         viewGalleryAiReticle = findViewById(R.id.viewGalleryAiReticle)
         viewGalleryAiCursor = findViewById(R.id.viewGalleryAiCursor)
         tvGalleryAiCursorLabel = findViewById(R.id.tvGalleryAiCursorLabel)
@@ -469,51 +475,137 @@ class GalleryActivity : AppCompatActivity() {
         }
     }
 
-    private fun animateGalleryCursorTo(targetView: View, label: String = "اختيار · تحديد الصورة", clicking: Boolean = true) {
-        if (!::llGalleryAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
-        val parent = llGalleryAiCursorWrap.parent as? View ?: return
+    private fun formatSmartCursorLabel(rawLabel: String): CharSequence {
+        val parts = rawLabel.split("·", limit = 2)
+        val phase = if (parts.size == 2 && parts[0].isNotBlank()) parts[0].trim() else "تحديد الهدف"
+        val action = if (parts.size == 2) parts[1].trim() else rawLabel.trim()
+        val ssb = SpannableStringBuilder()
+        ssb.append(phase)
+        ssb.setSpan(
+            ForegroundColorSpan(Color.parseColor("#38BDF8")),
+            0,
+            phase.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        ssb.setSpan(
+            StyleSpan(Typeface.BOLD),
+            0,
+            phase.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        if (action.isNotEmpty()) {
+            val sepStart = ssb.length
+            ssb.append(" · ")
+            ssb.setSpan(
+                ForegroundColorSpan(Color.parseColor("#52525B")),
+                sepStart,
+                ssb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            val actionStart = ssb.length
+            ssb.append(action)
+            ssb.setSpan(
+                ForegroundColorSpan(Color.parseColor("#F4F4F5")),
+                actionStart,
+                ssb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        return ssb
+    }
+
+    private fun triggerCursorRipple(ripple: View) {
+        ripple.animate().cancel()
+        ripple.scaleX = 0.45f
+        ripple.scaleY = 0.45f
+        ripple.alpha = 0.95f
+        ripple.visibility = View.VISIBLE
+        ripple.animate()
+            .scaleX(1.55f)
+            .scaleY(1.55f)
+            .alpha(0f)
+            .setDuration(520L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun animateCursorOverlayTo(
+        targetView: View,
+        wrap: View,
+        ripple: View?,
+        reticle: View,
+        cursorImg: ImageView,
+        labelView: TextView?,
+        label: String,
+        clicking: Boolean
+    ) {
+        if (isFinishing || isDestroyed) return
+        val parent = wrap.parent as? View ?: return
         val density = resources.displayMetrics.density
         val parentLoc = IntArray(2)
         val targetLoc = IntArray(2)
         parent.getLocationOnScreen(parentLoc)
         targetView.getLocationOnScreen(targetLoc)
-        val cursorSize = llGalleryAiCursorWrap.width.takeIf { it > 0 }?.toFloat() ?: (34f * density)
+        val cursorSize = wrap.width.takeIf { it > 0 }?.toFloat() ?: (52f * density)
         val targetCenterX = (targetLoc[0] - parentLoc[0]) + targetView.width / 2f
         val targetCenterY = (targetLoc[1] - parentLoc[1]) + targetView.height / 2f
-        // Center the reticle directly over the target control (no label-width offset clamping in RTL)
         val tx = (targetCenterX - cursorSize / 2f)
             .coerceIn(0f, (parent.width - cursorSize).coerceAtLeast(0f))
         val ty = (targetCenterY - cursorSize / 2f)
             .coerceIn(0f, (parent.height - cursorSize).coerceAtLeast(0f))
 
-        viewGalleryAiCursor.setImageResource(
+        cursorImg.setImageResource(
             if (clicking) R.drawable.ic_smart_cursor_active else R.drawable.ic_smart_cursor
         )
-        viewGalleryAiReticle.setBackgroundResource(
+        reticle.setBackgroundResource(
             if (clicking) R.drawable.bg_smart_reticle_active else R.drawable.bg_smart_reticle
         )
-        viewGalleryAiCursor.animate()
-            .scaleX(if (clicking) 0.88f else 1.0f)
-            .scaleY(if (clicking) 0.88f else 1.0f)
-            .setDuration(110L)
+        reticle.animate()
+            .scaleX(if (clicking) 1.1f else 1.0f)
+            .scaleY(if (clicking) 1.1f else 1.0f)
+            .setDuration(150L)
             .start()
-        if (llGalleryAiCursorWrap.visibility != View.VISIBLE) {
-            llGalleryAiCursorWrap.x = tx
-            llGalleryAiCursorWrap.y = ty
-            llGalleryAiCursorWrap.visibility = View.VISIBLE
-        } else {
-            llGalleryAiCursorWrap.animate().x(tx).y(ty).setDuration(260L).start()
+        cursorImg.animate()
+            .scaleX(if (clicking) 0.90f else 1.0f)
+            .scaleY(if (clicking) 0.90f else 1.0f)
+            .setDuration(100L)
+            .start()
+        if (clicking) {
+            if (ripple != null) triggerCursorRipple(ripple)
+            wrap.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    cursorImg.setImageResource(R.drawable.ic_smart_cursor)
+                    reticle.setBackgroundResource(R.drawable.bg_smart_reticle)
+                    reticle.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150L).start()
+                    cursorImg.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
+                }
+            }, 190L)
         }
 
-        if (::tvGalleryAiCursorLabel.isInitialized) {
-            tvGalleryAiCursorLabel.text = label
+        if (wrap.visibility != View.VISIBLE) {
+            wrap.x = tx
+            wrap.y = ty
+            wrap.alpha = 0f
+            wrap.visibility = View.VISIBLE
+            wrap.animate().alpha(1f).setDuration(140L).start()
+        } else {
+            wrap.animate()
+                .x(tx)
+                .y(ty)
+                .setDuration(280L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+
+        if (labelView != null) {
+            labelView.text = formatSmartCursorLabel(label)
             val maxLabelW = (parent.width - 16f * density).toInt().coerceAtLeast(60)
-            tvGalleryAiCursorLabel.measure(
+            labelView.measure(
                 View.MeasureSpec.makeMeasureSpec(maxLabelW, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
-            val lw = tvGalleryAiCursorLabel.measuredWidth.toFloat()
-            val lh = tvGalleryAiCursorLabel.measuredHeight.toFloat()
+            val lw = labelView.measuredWidth.toFloat()
+            val lh = labelView.measuredHeight.toFloat()
             val gap = 8f * density
             val lx = (targetCenterX - lw / 2f)
                 .coerceIn(8f * density, (parent.width - lw - 8f * density).coerceAtLeast(8f * density))
@@ -524,14 +616,33 @@ class GalleryActivity : AppCompatActivity() {
             } else {
                 (ty - lh - gap).coerceIn(8f * density, (parent.height - lh - 8f * density).coerceAtLeast(8f * density))
             }
-            if (tvGalleryAiCursorLabel.visibility != View.VISIBLE) {
-                tvGalleryAiCursorLabel.x = lx
-                tvGalleryAiCursorLabel.y = ly
-                tvGalleryAiCursorLabel.visibility = View.VISIBLE
+            if (labelView.visibility != View.VISIBLE) {
+                labelView.x = lx
+                labelView.y = ly
+                labelView.visibility = View.VISIBLE
             } else {
-                tvGalleryAiCursorLabel.animate().x(lx).y(ly).setDuration(260L).start()
+                labelView.animate()
+                    .x(lx)
+                    .y(ly)
+                    .setDuration(280L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
             }
         }
+    }
+
+    private fun animateGalleryCursorTo(targetView: View, label: String = "تحديد الهدف · تحديد الصورة", clicking: Boolean = true) {
+        if (!::llGalleryAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
+        animateCursorOverlayTo(
+            targetView = targetView,
+            wrap = llGalleryAiCursorWrap,
+            ripple = if (::viewGalleryAiRipple.isInitialized) viewGalleryAiRipple else null,
+            reticle = viewGalleryAiReticle,
+            cursorImg = viewGalleryAiCursor,
+            labelView = if (::tvGalleryAiCursorLabel.isInitialized) tvGalleryAiCursorLabel else null,
+            label = label,
+            clicking = clicking
+        )
     }
 
     private fun showImgbbPrepBanner(done: Int, total: Int, statusText: String) {
@@ -1162,13 +1273,13 @@ class GalleryActivity : AppCompatActivity() {
 
                 val holder = rvGallery.findViewHolderForAdapterPosition(currentPosition) as? GalleryViewHolder
                 if (holder != null && holder.boundUrl == imageUrl) {
-                    animateGalleryCursorTo(holder.btnCheck, "اختيار · صورة رقم ${currentPosition + 1}", false)
+                    animateGalleryCursorTo(holder.ivThumb, "تحديد الهدف · صورة رقم ${currentPosition + 1}", false)
                     val clickTask = Runnable {
                         if (!humanAutoSelectionRunning || isFinishing || isDestroyed) return@Runnable
                         val settledHolder = rvGallery.findViewHolderForAdapterPosition(currentPosition) as? GalleryViewHolder
                         if (settledHolder != null && settledHolder.boundUrl == imageUrl) {
-                            animateGalleryCursorTo(settledHolder.btnCheck, "نقر · صورة رقم ${currentPosition + 1}", true)
-                            settledHolder.btnCheck.performClick()
+                            animateGalleryCursorTo(settledHolder.ivThumb, "نقر · صورة رقم ${currentPosition + 1}", true)
+                            handleCardSelectOrRange(currentPosition, imageUrl)
                         } else {
                             handleCardSelectOrRange(currentPosition, imageUrl)
                         }
@@ -2288,6 +2399,30 @@ class GalleryActivity : AppCompatActivity() {
             runSaveZip(targets)
         }
 
+        val optCursorWrap = dialog.findViewById<View>(R.id.llOptionsAiCursorWrap)
+        val optCursorRipple = dialog.findViewById<View>(R.id.viewOptionsAiRipple)
+        val optCursorReticle = dialog.findViewById<View>(R.id.viewOptionsAiReticle)
+        val optCursorImg = dialog.findViewById<ImageView>(R.id.viewOptionsAiCursor)
+        val optCursorLabel = dialog.findViewById<TextView>(R.id.tvOptionsAiCursorLabel)
+
+        fun animateDialogCursorTo(targetView: View?, label: String, clicking: Boolean) {
+            if (targetView == null || optCursorWrap == null || optCursorReticle == null || optCursorImg == null) return
+            if (!dialog.isShowing || isFinishing || isDestroyed) return
+            animateCursorOverlayTo(
+                targetView = targetView,
+                wrap = optCursorWrap,
+                ripple = optCursorRipple,
+                reticle = optCursorReticle,
+                cursorImg = optCursorImg,
+                labelView = optCursorLabel,
+                label = label,
+                clicking = clicking
+            )
+        }
+
+        val btnChooseFolder = dialog.findViewById<Button>(R.id.btnOptionsChooseFolder)
+        val btnEditCustom = dialog.findViewById<ImageButton>(R.id.btnEditCustomName)
+
         refreshOptionPreviews()
         dialog.show()
 
@@ -2297,20 +2432,47 @@ class GalleryActivity : AppCompatActivity() {
             aiAutoFilenameEditorOpened = true
             autoDownloadHandler.postDelayed({
                 if (!isFinishing && !isDestroyed && dialog.isShowing) {
-                    rowCustom.performClick()
+                    animateDialogCursorTo(rowCustom, "تحديد الهدف · اختيار اسم مخصص", false)
                     autoDownloadHandler.postDelayed({
                         if (!isFinishing && !isDestroyed && dialog.isShowing && autoSelectAndOpenOptionsStarted) {
-                            dialog.findViewById<ImageButton>(R.id.btnEditCustomName).performClick()
+                            animateDialogCursorTo(rowCustom, "نقر · تفعيل الاسم المخصص", true)
+                            rowCustom.performClick()
+                            autoDownloadHandler.postDelayed({
+                                if (!isFinishing && !isDestroyed && dialog.isShowing && autoSelectAndOpenOptionsStarted) {
+                                    animateDialogCursorTo(btnEditCustom, "تحديد الهدف · تعديل بادئة الاسم", false)
+                                    autoDownloadHandler.postDelayed({
+                                        if (!isFinishing && !isDestroyed && dialog.isShowing && autoSelectAndOpenOptionsStarted) {
+                                            animateDialogCursorTo(btnEditCustom, "نقر · فتح محرر الاسم", true)
+                                            btnEditCustom.performClick()
+                                        }
+                                    }, 320L)
+                                }
+                            }, humanPauseMillis(380L, 580L))
                         }
-                    }, humanPauseMillis(450L, 750L))
+                    }, 380L)
                 }
-            }, humanPauseMillis(900L, 1250L))
+            }, humanPauseMillis(650L, 900L))
         } else if (autoSelectAndOpenOptionsStarted && aiSuggestedFilenamePrefix.isBlank()) {
             autoDownloadHandler.postDelayed({
                 if (!isFinishing && !isDestroyed && dialog.isShowing) {
-                    dialog.findViewById<Button>(R.id.btnOptionsChooseFolder)?.performClick()
+                    animateDialogCursorTo(rowOrder, "تحديد الهدف · أولوية ترتيب الصور", false)
+                    autoDownloadHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed && dialog.isShowing && autoSelectAndOpenOptionsStarted) {
+                            animateDialogCursorTo(btnChooseFolder, "تحديد الهدف · اختيار مجلد الحفظ", false)
+                            autoDownloadHandler.postDelayed({
+                                if (!isFinishing && !isDestroyed && dialog.isShowing && autoSelectAndOpenOptionsStarted) {
+                                    animateDialogCursorTo(btnChooseFolder, "نقر · فتح مجلد الحفظ", true)
+                                    autoDownloadHandler.postDelayed({
+                                        if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                                            btnChooseFolder?.performClick()
+                                        }
+                                    }, 260L)
+                                }
+                            }, 380L)
+                        }
+                    }, humanPauseMillis(520L, 760L))
                 }
-            }, humanPauseMillis(1000L, 1350L))
+            }, humanPauseMillis(550L, 800L))
         }
     }
 

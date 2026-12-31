@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
@@ -25,7 +26,11 @@ import android.os.Looper
 import android.os.Message
 import android.provider.OpenableColumns
 import android.text.Editable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.Patterns
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -33,6 +38,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -110,6 +116,7 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var btnAiAutoToggle: TextView
     private lateinit var tvBrowserOfflineBanner: TextView
     private lateinit var llBrowserAiCursorWrap: View
+    private lateinit var viewBrowserAiRipple: View
     private lateinit var viewBrowserAiReticle: View
     private lateinit var viewBrowserAiCursor: ImageView
     private lateinit var tvBrowserAiCursorLabel: TextView
@@ -521,18 +528,23 @@ class BrowserActivity : AppCompatActivity() {
                         AppSessionData.pendingPixivAnalyzedTitle = ""
                         AppSessionData.pendingPixivAnalyzedTags = emptyList()
 
-                        moveBrowserAiCursorTo(0.20f, 0.88f, "نقر · فتح المعرض وتحديد الصور", true)
-                        browserCursorHandler.postDelayed({
-                            if (!isCursorPreviewRunning) hideBrowserAiCursor()
-                        }, 850L)
-
                         showBrowserStatusNotice(
                             "تم استخراج بيانات Pixiv — جاري فتح المعرض..."
                         )
-                        startOnDemandScanAndOpenGallery(
-                            forceRescan = true,
-                            autoSelectAndOpenOptions = true
-                        )
+                        moveBrowserAiCursorToView(fabDownload, "تحديد الهدف · فتح المعرض وتحديد الصور", false)
+                        browserCursorHandler.postDelayed({
+                            if (isFinishing || isDestroyed) return@postDelayed
+                            moveBrowserAiCursorToView(fabDownload, "نقر · فتح المعرض وتحديد الصور", true)
+                            browserCursorHandler.postDelayed({
+                                if (!isCursorPreviewRunning) hideBrowserAiCursor()
+                                if (!isFinishing && !isDestroyed) {
+                                    startOnDemandScanAndOpenGallery(
+                                        forceRescan = true,
+                                        autoSelectAndOpenOptions = true
+                                    )
+                                }
+                            }, 260L)
+                        }, 420L)
                     } else {
                         hideBrowserAiCursor()
                         showAutoTypingPixivFolderDialog(
@@ -1880,6 +1892,7 @@ class BrowserActivity : AppCompatActivity() {
         btnImgbbBatchCancel = findViewById(R.id.btnImgbbBatchCancel)
         tvBrowserOfflineBanner = findViewById(R.id.tvBrowserOfflineBanner)
         llBrowserAiCursorWrap = findViewById(R.id.llBrowserAiCursorWrap)
+        viewBrowserAiRipple = findViewById(R.id.viewBrowserAiRipple)
         viewBrowserAiReticle = findViewById(R.id.viewBrowserAiReticle)
         viewBrowserAiCursor = findViewById(R.id.viewBrowserAiCursor)
         tvBrowserAiCursorLabel = findViewById(R.id.tvBrowserAiCursorLabel)
@@ -2632,28 +2645,113 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
+    private fun formatSmartCursorLabel(rawLabel: String): CharSequence {
+        val parts = rawLabel.split("·", limit = 2)
+        val phase = if (parts.size == 2 && parts[0].isNotBlank()) parts[0].trim() else "تحديد الهدف"
+        val action = if (parts.size == 2) parts[1].trim() else rawLabel.trim()
+        val ssb = SpannableStringBuilder()
+        ssb.append(phase)
+        ssb.setSpan(
+            ForegroundColorSpan(android.graphics.Color.parseColor("#38BDF8")),
+            0,
+            phase.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        ssb.setSpan(
+            StyleSpan(android.graphics.Typeface.BOLD),
+            0,
+            phase.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        if (action.isNotEmpty()) {
+            val sepStart = ssb.length
+            ssb.append(" · ")
+            ssb.setSpan(
+                ForegroundColorSpan(android.graphics.Color.parseColor("#52525B")),
+                sepStart,
+                ssb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            val actionStart = ssb.length
+            ssb.append(action)
+            ssb.setSpan(
+                ForegroundColorSpan(android.graphics.Color.parseColor("#F4F4F5")),
+                actionStart,
+                ssb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        return ssb
+    }
+
+    private fun triggerBrowserCursorRipple() {
+        if (!::viewBrowserAiRipple.isInitialized) return
+        viewBrowserAiRipple.animate().cancel()
+        viewBrowserAiRipple.scaleX = 0.45f
+        viewBrowserAiRipple.scaleY = 0.45f
+        viewBrowserAiRipple.alpha = 0.95f
+        viewBrowserAiRipple.visibility = View.VISIBLE
+        viewBrowserAiRipple.animate()
+            .scaleX(1.55f)
+            .scaleY(1.55f)
+            .alpha(0f)
+            .setDuration(520L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun moveBrowserAiCursorToView(targetView: View, label: String, clicking: Boolean = false) {
+        if (!::llBrowserAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
+        val parent = llBrowserAiCursorWrap.parent as? View ?: return
+        val parentLoc = IntArray(2)
+        val targetLoc = IntArray(2)
+        parent.getLocationOnScreen(parentLoc)
+        targetView.getLocationOnScreen(targetLoc)
+        val pw = parent.width.coerceAtLeast(1).toFloat()
+        val ph = parent.height.coerceAtLeast(1).toFloat()
+        val nx = (((targetLoc[0] - parentLoc[0]) + targetView.width / 2f) / pw).coerceIn(0.05f, 0.95f)
+        val ny = (((targetLoc[1] - parentLoc[1]) + targetView.height / 2f) / ph).coerceIn(0.05f, 0.95f)
+        moveBrowserAiCursorTo(nx, ny, label, clicking)
+    }
+
     private fun moveBrowserAiCursorTo(nx: Float, ny: Float, label: String, clicking: Boolean = false) {
         if (!::llBrowserAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
         val parent = llBrowserAiCursorWrap.parent as? View ?: return
         val pw = parent.width.coerceAtLeast(1).toFloat()
         val ph = parent.height.coerceAtLeast(1).toFloat()
         val cw = llBrowserAiCursorWrap.width.takeIf { it > 0 }?.toFloat() ?: (160f * resources.displayMetrics.density)
-        val ch = llBrowserAiCursorWrap.height.takeIf { it > 0 }?.toFloat() ?: (48f * resources.displayMetrics.density)
-        val tx = (pw * nx).coerceIn(8f, (pw - cw - 8f).coerceAtLeast(8f))
-        val ty = (ph * ny).coerceIn(8f, (ph - ch - 8f).coerceAtLeast(8f))
+        val ch = llBrowserAiCursorWrap.height.takeIf { it > 0 }?.toFloat() ?: (52f * resources.displayMetrics.density)
+        val tx = (pw * nx - 26f * resources.displayMetrics.density).coerceIn(4f, (pw - cw - 4f).coerceAtLeast(4f))
+        val ty = (ph * ny - 26f * resources.displayMetrics.density).coerceIn(4f, (ph - ch - 4f).coerceAtLeast(4f))
 
-        tvBrowserAiCursorLabel.text = label
+        tvBrowserAiCursorLabel.text = formatSmartCursorLabel(label)
         viewBrowserAiCursor.setImageResource(
             if (clicking) R.drawable.ic_smart_cursor_active else R.drawable.ic_smart_cursor
         )
         viewBrowserAiReticle.setBackgroundResource(
             if (clicking) R.drawable.bg_smart_reticle_active else R.drawable.bg_smart_reticle
         )
-        viewBrowserAiCursor.animate()
-            .scaleX(if (clicking) 0.88f else 1.0f)
-            .scaleY(if (clicking) 0.88f else 1.0f)
-            .setDuration(110L)
+        viewBrowserAiReticle.animate()
+            .scaleX(if (clicking) 1.1f else 1.0f)
+            .scaleY(if (clicking) 1.1f else 1.0f)
+            .setDuration(150L)
             .start()
+        viewBrowserAiCursor.animate()
+            .scaleX(if (clicking) 0.90f else 1.0f)
+            .scaleY(if (clicking) 0.90f else 1.0f)
+            .setDuration(100L)
+            .start()
+        if (clicking) {
+            triggerBrowserCursorRipple()
+            browserCursorHandler.postDelayed({
+                if (!isFinishing && !isDestroyed && ::viewBrowserAiCursor.isInitialized) {
+                    viewBrowserAiCursor.setImageResource(R.drawable.ic_smart_cursor)
+                    viewBrowserAiReticle.setBackgroundResource(R.drawable.bg_smart_reticle)
+                    viewBrowserAiReticle.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150L).start()
+                    viewBrowserAiCursor.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
+                }
+            }, 190L)
+        }
 
         if (llBrowserAiCursorWrap.visibility != View.VISIBLE) {
             llBrowserAiCursorWrap.x = tx
@@ -2665,7 +2763,8 @@ class BrowserActivity : AppCompatActivity() {
             llBrowserAiCursorWrap.animate()
                 .x(tx)
                 .y(ty)
-                .setDuration(420L)
+                .setDuration(340L)
+                .setInterpolator(DecelerateInterpolator())
                 .start()
         }
     }
@@ -2674,7 +2773,7 @@ class BrowserActivity : AppCompatActivity() {
         browserCursorHandler.removeCallbacksAndMessages(null)
         isCursorPreviewRunning = true
         Toast.makeText(this, "جاري معاينة حركة الماوس الذكي...", Toast.LENGTH_SHORT).show()
-        moveBrowserAiCursorTo(0.18f, 0.22f, "توجيه · فحص عناصر الصفحة", false)
+        moveBrowserAiCursorTo(0.18f, 0.22f, "تحديد الهدف · فحص عناصر الصفحة", false)
         browserCursorHandler.postDelayed({
             moveBrowserAiCursorTo(0.55f, 0.48f, "اختيار · تحليل الصور والمنشور", false)
         }, 700L)
@@ -2682,10 +2781,10 @@ class BrowserActivity : AppCompatActivity() {
             moveBrowserAiCursorTo(0.55f, 0.48f, "نقر · فتح هدف التحديد", true)
         }, 1250L)
         browserCursorHandler.postDelayed({
-            moveBrowserAiCursorTo(0.58f, 0.86f, "توجيه · زر AI AUTO الذكي", false)
+            moveBrowserAiCursorToView(btnAiAutoToggle, "تحديد الهدف · زر تلقائي AI", false)
         }, 1900L)
         browserCursorHandler.postDelayed({
-            moveBrowserAiCursorTo(0.58f, 0.86f, "نقر · جاهز للعمل التلقائي", true)
+            moveBrowserAiCursorToView(fabDownload, "نقر · فتح المعرض وتحديد الصور", true)
         }, 2500L)
         browserCursorHandler.postDelayed({
             hideBrowserAiCursor()

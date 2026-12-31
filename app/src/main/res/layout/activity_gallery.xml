@@ -371,8 +371,8 @@
 
         <FrameLayout
             android:id="@+id/llGalleryAiCursorWrap"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:clickable="false"
             android:elevation="24dp"
             android:focusable="false"
@@ -380,9 +380,17 @@
             android:visibility="gone">
 
             <View
+                android:id="@+id/viewGalleryAiRipple"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center"
+                android:alpha="0"
+                android:background="@drawable/bg_smart_ripple" />
+
+            <View
                 android:id="@+id/viewGalleryAiReticle"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:layout_gravity="center"
                 android:background="@drawable/bg_smart_reticle" />
 

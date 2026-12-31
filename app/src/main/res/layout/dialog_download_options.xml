@@ -1,4 +1,9 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layoutDirection="rtl">
+
+<LinearLayout
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_save_sheet_surface"
@@ -627,3 +632,60 @@
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
+
+<!-- Non-blocking Smart AI Cursor overlay inside Download Options Sheet matching Web AiHumanCursorOverlay.tsx -->
+<FrameLayout
+    android:id="@+id/llOptionsAiCursorWrap"
+    android:layout_width="52dp"
+    android:layout_height="52dp"
+    android:clickable="false"
+    android:elevation="32dp"
+    android:focusable="false"
+    android:importantForAccessibility="noHideDescendants"
+    android:visibility="gone">
+
+    <View
+        android:id="@+id/viewOptionsAiRipple"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="center"
+        android:alpha="0"
+        android:background="@drawable/bg_smart_ripple" />
+
+    <View
+        android:id="@+id/viewOptionsAiReticle"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_smart_reticle" />
+
+    <ImageView
+        android:id="@+id/viewOptionsAiCursor"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_gravity="center"
+        android:contentDescription="مؤشر AI Auto"
+        android:src="@drawable/ic_smart_cursor" />
+</FrameLayout>
+
+<TextView
+    android:id="@+id/tvOptionsAiCursorLabel"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_smart_cursor_label"
+    android:clickable="false"
+    android:elevation="32dp"
+    android:ellipsize="end"
+    android:focusable="false"
+    android:importantForAccessibility="no"
+    android:maxLines="1"
+    android:maxWidth="240dp"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="6dp"
+    android:text="تحديد الهدف · خيارات التحميل"
+    android:textColor="#F4F4F5"
+    android:textDirection="rtl"
+    android:textSize="11sp"
+    android:textStyle="bold"
+    android:visibility="gone" />
+</FrameLayout>
