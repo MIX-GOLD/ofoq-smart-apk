@@ -18,6 +18,13 @@ internal object OfoqSmartBrain {
         val scheme = uri?.scheme.orEmpty().lowercase()
         val onFreeimage = (scheme == "https" || scheme == "http") &&
             (host == "freeimage.host" || host.endsWith(".freeimage.host"))
+        val expectedHost = facts.optString("expectedHost").trim().lowercase()
+        val onExpectedHost = when (expectedHost) {
+            "imgbb.com" -> (scheme == "https" || scheme == "http") &&
+                (host == "imgbb.com" || host.endsWith(".imgbb.com"))
+            "freeimage.host" -> onFreeimage
+            else -> onFreeimage
+        }
 
         val autoUpload = facts.optBoolean("autoUpload", false)
         val uploadStarted = facts.optBoolean("uploadStarted", false)
@@ -25,6 +32,8 @@ internal object OfoqSmartBrain {
         val selected = facts.optInt("selectedCount", 0)
         val uploaded = facts.optInt("uploadedCount", 0)
         val retryCount = facts.optInt("retryCount", 0)
+        val recoveryAttempts = facts.optInt("recoveryAttempts", 0)
+        val candidateSource = facts.optString("candidateSource").trim()
         val albumDetected = facts.optBoolean("albumDetected", false)
         val clickObserved = facts.optBoolean("clickObserved", false)
         val buttonVisible = facts.optBoolean("buttonVisible", false)
@@ -37,6 +46,28 @@ internal object OfoqSmartBrain {
                 .put("action", action)
                 .put("message", message)
                 .toString()
+
+        if (action == "recover_upload_host") {
+            if (!autoUpload) {
+                return result(false, "لا توجد دفعة رفع نشطة؛ لن ينقل العقل الذكي التبويب.")
+            }
+            if (onExpectedHost) {
+                return result(false, "الصفحة الحالية هي موقع الصور المطلوب بالفعل؛ لا حاجة لفتح تبويب آخر.")
+            }
+            if (recoveryAttempts >= 2) {
+                return result(
+                    false,
+                    "تكرر استبدال تبويب الرفع مرتين؛ أوقفنا الاسترجاع التلقائي لحماية الدفعة. افتح موقع الصور يدويًا أو اضغط إيقاف."
+                )
+            }
+            val foundFrom = candidateSource.ifBlank { "السجلات" }
+            val loadedHostLabel = host.ifBlank { "صفحة أخرى" }
+            val targetHostLabel = expectedHost.ifBlank { "freeimage.host" }
+            return result(
+                true,
+                "اكتشف Ofoq Smart Brain تحميل ($loadedHostLabel) مكان ($targetHostLabel)؛ تم البحث في $foundFrom وسيفتح تبويبًا آخر لاستكمال الرفع."
+            )
+        }
 
         if (!onFreeimage) {
             return result(false, "العقل الذكي أوقف المحاولة لأن الصفحة الحالية ليست Freeimage.")
