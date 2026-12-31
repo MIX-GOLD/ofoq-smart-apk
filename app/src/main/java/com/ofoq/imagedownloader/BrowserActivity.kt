@@ -337,6 +337,13 @@ class BrowserActivity : AppCompatActivity() {
             }
             val unique = found.distinct()
             runOnUiThread {
+                // Ignore stale/late scan batches after GalleryActivity has been closed
+                if (AppSessionData.clearScanStateOnBrowserResume || !AppSessionData.isGalleryOpen || activeScanTabId == null) {
+                    if (done && activeScanTabId != null) {
+                        activeScanTabId = null
+                    }
+                    return@runOnUiThread
+                }
                 val requestedOwnerId = scanOwnerId.ifBlank {
                     activeScanTabId ?: webViewOwnerTabId ?: tabsState.activeTabId
                 }
@@ -1802,9 +1809,25 @@ class BrowserActivity : AppCompatActivity() {
         webView.evaluateJavascript(script, null)
     }
 
+    private fun resetCurrentTabScanState() {
+        AppSessionData.clearScanStateOnBrowserResume = false
+        AppSessionData.isLiveScanning = false
+        AppSessionData.liveScanPct = 0
+        AppSessionData.pendingImages = emptyList()
+        AppSessionData.isGalleryOpen = false
+        activeScanTabId = null
+        detectedImages = emptyList()
+        if (::tabsState.isInitialized) {
+            val activeId = tabsState.activeTabId
+            perTabImages[activeId] = emptyList()
+            hasUserScannedTab[activeId] = false
+        }
+        updateFabCountUi(0, false)
+    }
+
     private fun updateFabCountUi(count: Int, animateBounce: Boolean) {
         val scanned = hasUserScannedTab[tabsState.activeTabId] == true
-        if (scanned && count > 0) {
+        if (scanned && count > 0 && AppSessionData.isGalleryOpen) {
             tvFabBadge.visibility = View.VISIBLE
             tvFabBadge.text = if (count > 99) "99+" else count.toString()
             fabDownload.alpha = 1.0f
@@ -2537,6 +2560,11 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (AppSessionData.clearScanStateOnBrowserResume) {
+            resetCurrentTabScanState()
+        } else if (!AppSessionData.isGalleryOpen) {
+            updateFabCountUi(0, false)
+        }
         refreshAiAutoUi()
         scheduleAiAutoPollIfNeeded()
     }
@@ -6001,6 +6029,8 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         if (autoSelectAndOpenOptions) AppSessionData.aiAutoTaskRunning = true
         AppSessionData.isLiveScanning = false
         AppSessionData.liveScanPct = 100
+        AppSessionData.isGalleryOpen = true
+        AppSessionData.clearScanStateOnBrowserResume = false
         AppSessionData.pendingImages = detectedImages
         AppSessionData.pendingPageUrl = webView.url ?: ""
         AppSessionData.pendingPageTitle = webView.title ?: ""

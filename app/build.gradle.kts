@@ -27,7 +27,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = generatedVersionCode
-        versionName = "3.23"
+        versionName = "3.24"
     }
 
     buildFeatures {

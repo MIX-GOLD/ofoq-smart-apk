@@ -65,6 +65,8 @@ object AppSessionData {
     var isLiveScanning: Boolean = false
     var liveScanPct: Int = 0
     var liveScanListener: (() -> Unit)? = null
+    var isGalleryOpen: Boolean = false
+    var clearScanStateOnBrowserResume: Boolean = false
 
     var pendingImgbbAlbumTitle: String? = null
     var pendingImgbbAlbumDesc: String? = null
@@ -182,10 +184,22 @@ object AppSessionData {
         pendingPageTitle = title
         isLiveScanning = true
         liveScanPct = 8
+        isGalleryOpen = true
+        clearScanStateOnBrowserResume = false
         liveScanListener?.invoke()
     }
 
+    fun clearLiveScanState() {
+        pendingImages = emptyList()
+        isLiveScanning = false
+        liveScanPct = 0
+        isGalleryOpen = false
+        clearScanStateOnBrowserResume = true
+        liveScanListener = null
+    }
+
     fun appendLiveImages(urls: List<String>, pct: Int, done: Boolean) {
+        if (!isGalleryOpen || clearScanStateOnBrowserResume) return
         pendingImages = (pendingImages + urls).distinct()
         liveScanPct = pct.coerceIn(0, 100)
         isLiveScanning = !done

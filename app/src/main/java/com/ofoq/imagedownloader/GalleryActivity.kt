@@ -1,5 +1,7 @@
 package com.ofoq.imagedownloader
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Dialog
@@ -32,6 +34,7 @@ import android.view.ViewOutlineProvider
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -61,6 +64,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -144,6 +148,11 @@ class GalleryActivity : AppCompatActivity() {
     private val galleryAiFabAnimators = mutableListOf<ObjectAnimator>()
     private var aiAutoSaveInProgress = false
     private val deepRingHandler = Handler(Looper.getMainLooper())
+    private var deepRingAnimator: ValueAnimator? = null
+    private var deepRingDisplayedUnits = 0
+    private var deepRingTargetUnits = 0
+    private var deepRingTickerRunnable: Runnable? = null
+    private var deepRingHiding = false
     private val worker = Executors.newFixedThreadPool(4)
     private val autoDownloadHandler = Handler(Looper.getMainLooper())
     private var noticeHideRunnable: Runnable? = null
@@ -191,6 +200,8 @@ class GalleryActivity : AppCompatActivity() {
         allImages.forEachIndexed { idx, url -> originalIndexMap[url] = idx + 1 }
         pageUrl = AppSessionData.pendingPageUrl
         pageTitle = AppSessionData.pendingPageTitle
+        AppSessionData.isGalleryOpen = true
+        AppSessionData.clearScanStateOnBrowserResume = false
         selectedFormat = AppSettingsStore.getDefaultFormat(this)
         loadSavedGalleryPrefs()
 
@@ -209,6 +220,7 @@ class GalleryActivity : AppCompatActivity() {
         btnGalleryDedupeLowest = findViewById(R.id.btnGalleryDedupeLowest)
         deepScanOverlay = findViewById(R.id.deepScanOverlay)
         pbGalleryDeepRing = findViewById(R.id.pbGalleryDeepRing)
+        pbGalleryDeepRing.max = 1000
         tvGalleryDeepPct = findViewById(R.id.tvGalleryDeepPct)
         tvGalleryDeepLabel = findViewById(R.id.tvGalleryDeepLabel)
         btnAiTags = findViewById(R.id.btnAiTags)
@@ -347,9 +359,16 @@ class GalleryActivity : AppCompatActivity() {
             if (isGalleryAiAutoFlowActive() && !AppSessionData.pendingFreeimageAutoUpload) {
                 AppSessionData.aiAutoTaskRunning = false
             }
+            AppSessionData.clearLiveScanState()
             worker.shutdownNow()
         }
         AppSessionData.liveScanListener = null
+        deepRingAnimator?.cancel()
+        deepRingAnimator = null
+        stopDeepRingTicker()
+        if (::deepScanOverlay.isInitialized) {
+            deepScanOverlay.animate().cancel()
+        }
         deepRingHandler.removeCallbacksAndMessages(null)
         noticeHideRunnable = null
         aiAutoWaitRunnable = null
@@ -1187,25 +1206,125 @@ class GalleryActivity : AppCompatActivity() {
         }, 900L)
     }
 
+    private fun animateDeepRingTo(targetPct: Int, durationMs: Long = 260L, onDone: (() -> Unit)? = null) {
+        val clampedUnits = targetPct.coerceIn(0, 100) * 10
+        if (clampedUnits == deepRingTargetUnits && deepRingAnimator?.isRunning == true && onDone == null) {
+            return
+        }
+        deepRingTargetUnits = clampedUnits
+        deepRingAnimator?.cancel()
+        val startUnits = deepRingDisplayedUnits
+        if (startUnits == clampedUnits) {
+            pbGalleryDeepRing.progress = clampedUnits
+            tvGalleryDeepPct.text = "\u202A% ${clampedUnits / 10}\u202C"
+            onDone?.invoke()
+            return
+        }
+        deepRingAnimator = ValueAnimator.ofInt(startUnits, clampedUnits).apply {
+            duration = durationMs
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val value = anim.animatedValue as Int
+                deepRingDisplayedUnits = value
+                pbGalleryDeepRing.progress = value
+                val shownPct = (value / 10).coerceIn(0, 100)
+                tvGalleryDeepPct.text = "\u202A% $shownPct\u202C"
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled && !isFinishing && !isDestroyed) {
+                        onDone?.invoke()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun startDeepRingSmoothTicker() {
+        if (deepRingTickerRunnable != null) return
+        val ticker = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || !AppSessionData.isLiveScanning) {
+                    deepRingTickerRunnable = null
+                    return
+                }
+                val currentPct = (deepRingTargetUnits / 10).coerceIn(0, 100)
+                val serverPct = AppSessionData.liveScanPct.coerceIn(0, 100)
+                val nextTarget = when {
+                    serverPct > currentPct -> serverPct
+                    currentPct < 88 -> currentPct + if (currentPct < 30) 3 else 2
+                    else -> currentPct
+                }
+                if (nextTarget > currentPct) {
+                    animateDeepRingTo(nextTarget.coerceAtMost(92), 260L)
+                }
+                deepRingHandler.postDelayed(this, 260L)
+            }
+        }
+        deepRingTickerRunnable = ticker
+        deepRingHandler.postDelayed(ticker, 220L)
+    }
+
+    private fun stopDeepRingTicker() {
+        deepRingTickerRunnable?.let { deepRingHandler.removeCallbacks(it) }
+        deepRingTickerRunnable = null
+    }
+
     private fun updateDeepScanRingUi() {
         val scanning = AppSessionData.isLiveScanning
         val pct = AppSessionData.liveScanPct.coerceIn(0, 100)
         if (scanning && pct < 100) {
+            stopDeepRingTicker()
             deepRingHandler.removeCallbacksAndMessages(null)
-            deepScanOverlay.visibility = View.VISIBLE
-            pbGalleryDeepRing.progress = pct
-            tvGalleryDeepPct.text = "\u202A% $pct\u202C"
+            deepRingHiding = false
+            deepScanOverlay.animate().cancel()
+            deepScanOverlay.alpha = 1f
+            if (deepScanOverlay.visibility != View.VISIBLE) {
+                deepScanOverlay.visibility = View.VISIBLE
+                deepRingDisplayedUnits = 0
+                deepRingTargetUnits = 0
+                pbGalleryDeepRing.progress = 0
+                tvGalleryDeepPct.text = "\u202A% 0\u202C"
+            }
             tvGalleryDeepLabel.text = "متعمق"
-        } else if (deepScanOverlay.visibility == View.VISIBLE) {
-            pbGalleryDeepRing.progress = 100
-            tvGalleryDeepPct.text = "\u202A% 100\u202C"
+            val effectiveTarget = max(pct, deepRingTargetUnits / 10)
+            val delta = abs(effectiveTarget - (deepRingDisplayedUnits / 10))
+            val animDuration = (200L + delta * 10L).coerceIn(220L, 650L)
+            animateDeepRingTo(effectiveTarget.coerceAtMost(99), animDuration)
+            startDeepRingSmoothTicker()
+        } else if (deepScanOverlay.visibility == View.VISIBLE && !deepRingHiding) {
+            stopDeepRingTicker()
+            deepRingHiding = true
             tvGalleryDeepLabel.text = "متعمق"
-            deepRingHandler.postDelayed({
-                deepScanOverlay.visibility = View.GONE
-                updateStatsUi()
-            }, if (visibleImages.isNotEmpty()) 200L else 350L)
-        } else {
-            deepScanOverlay.visibility = View.GONE
+            val remaining = (100 - (deepRingDisplayedUnits / 10)).coerceAtLeast(0)
+            val finishDuration = (200L + remaining * 6L).coerceIn(220L, 520L)
+            animateDeepRingTo(100, finishDuration) {
+                deepRingHandler.postDelayed({
+                    if (isFinishing || isDestroyed || AppSessionData.isLiveScanning) return@postDelayed
+                    deepScanOverlay.animate()
+                        .alpha(0f)
+                        .setDuration(220L)
+                        .withEndAction {
+                            if (!AppSessionData.isLiveScanning) {
+                                deepScanOverlay.visibility = View.GONE
+                                deepScanOverlay.alpha = 1f
+                                deepRingDisplayedUnits = 0
+                                deepRingTargetUnits = 0
+                                deepRingHiding = false
+                                updateStatsUi()
+                            }
+                        }
+                        .start()
+                }, if (visibleImages.isNotEmpty()) 220L else 340L)
+            }
+        } else if (!scanning && deepScanOverlay.visibility != View.VISIBLE) {
+            stopDeepRingTicker()
+            deepRingHiding = false
             updateStatsUi()
         }
     }
