@@ -93,13 +93,13 @@
             android:id="@+id/tvOrderNo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
             android:fontFamily="monospace"
             android:gravity="center"
             android:maxLines="1"
             android:text="No. 1"
             android:textColor="#A1A1AA"
-            android:textSize="10sp"
-            android:visibility="gone" />
+            android:textSize="10sp" />
     </LinearLayout>
 
 </LinearLayout>

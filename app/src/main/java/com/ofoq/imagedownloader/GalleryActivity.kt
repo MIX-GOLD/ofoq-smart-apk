@@ -1683,6 +1683,23 @@ class GalleryActivity : AppCompatActivity() {
             popup.dismiss()
             showReportUrlDialog()
         }
+        val tvMenuAiAuto = content.findViewById<TextView>(R.id.tvMenuAiAuto)
+        val aiActive = AppSessionData.galleryAiAutoActive || AppSessionData.aiAutoTaskRunning
+        tvMenuAiAuto.text = if (aiActive) "AI Auto (مفعّل — اضغط لإدارة)" else "تشغيل AI Auto"
+        content.findViewById<View>(R.id.rowMenuAiAuto).setOnClickListener {
+            popup.dismiss()
+            toggleGalleryAiAutoFlow()
+        }
+        content.findViewById<View>(R.id.rowMenuDownloadZip).setOnClickListener {
+            popup.dismiss()
+            findViewById<Button>(R.id.btnDownloadZip).performClick()
+        }
+        val rowMenuAiTags = content.findViewById<View>(R.id.rowMenuAiTags)
+        rowMenuAiTags.visibility = if (btnAiTags.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+        rowMenuAiTags.setOnClickListener {
+            popup.dismiss()
+            showAiSuggestedTagsDialog()
+        }
 
         popup.showAsDropDown(anchor, 0, (6f * resources.displayMetrics.density).toInt())
     }
@@ -4365,7 +4382,8 @@ class GalleryActivity : AppCompatActivity() {
             val fmtLabel = formatMap[url]?.takeIf { it.isNotBlank() } ?: inferExt(url).uppercase(Locale.US)
             holder.tvDim.text = if (cachedDims != null) "${cachedDims.first} × ${cachedDims.second}" else "..."
             holder.tvTypeSize.text = fmtLabel
-            holder.tvOrderNo.visibility = View.GONE
+            holder.tvOrderNo.text = "No. ${position + 1}"
+            holder.tvOrderNo.visibility = View.VISIBLE
             applyCardThumbSizing(holder, url)
 
             val isSel = selectedUrls.contains(url)

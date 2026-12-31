@@ -2375,6 +2375,36 @@ class BrowserActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.btnBrowserClose).setOnClickListener { exitBrowserToHome() }
         findViewById<ImageButton>(R.id.btnBrowserRefresh).setOnClickListener { webView.reload() }
         findViewById<ImageButton>(R.id.btnBrowserBookmarks).setOnClickListener { showQuickLinksDialog() }
+        findViewById<Button>(R.id.btnUrlGo).setOnClickListener {
+            openInputTarget(urlInput.text.toString())
+        }
+        val btnWebViewMode = findViewById<ImageButton>(R.id.btnWebViewMode)
+        btnWebViewMode.setOnClickListener {
+            desktopUserAgentMode = !desktopUserAgentMode
+            webView.settings.userAgentString = if (desktopUserAgentMode) {
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
+            } else {
+                WebSettings.getDefaultUserAgent(this).replace("; wv", "")
+            }
+            btnWebViewMode.setColorFilter(
+                Color.parseColor(if (desktopUserAgentMode) "#38BDF8" else "#E4E4E7")
+            )
+            Toast.makeText(
+                this,
+                if (desktopUserAgentMode) "تم تفعيل عرض سطح المكتب" else "تم تفعيل عرض الجوال",
+                Toast.LENGTH_SHORT
+            ).show()
+            webView.reload()
+        }
+        findViewById<ImageButton>(R.id.btnBrowserSettings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        findViewById<ImageButton>(R.id.btnWebFiles).setOnClickListener {
+            startActivity(Intent(this, FilesActivity::class.java))
+        }
+        findViewById<ImageButton>(R.id.btnTabFolderQuick).setOnClickListener {
+            showTabGroupsManagerDialog()
+        }
 
         btnWebBack.setOnClickListener { navigateBackWithinBrowser() }
         btnWebForward.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
@@ -3057,7 +3087,7 @@ class BrowserActivity : AppCompatActivity() {
                             connectTimeout = 5000
                             readTimeout = 5000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "OfoqSmart/3.1.9")
+                            setRequestProperty("User-Agent", "OfoqSmart/3.2.0")
                             setRequestProperty("Referer", "https://www.pixiv.net/")
                         }
                         try {
@@ -3084,7 +3114,7 @@ class BrowserActivity : AppCompatActivity() {
                             connectTimeout = 5000
                             readTimeout = 5000
                             instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "OfoqSmart/3.1.9")
+                            setRequestProperty("User-Agent", "OfoqSmart/3.2.0")
                         }
                         var code = try {
                             conn.responseCode
@@ -3097,7 +3127,7 @@ class BrowserActivity : AppCompatActivity() {
                                 connectTimeout = 5000
                                 readTimeout = 5000
                                 instanceFollowRedirects = true
-                                setRequestProperty("User-Agent", "OfoqSmart/3.1.9")
+                                setRequestProperty("User-Agent", "OfoqSmart/3.2.0")
                             }
                             code = try {
                                 conn.responseCode
@@ -4752,44 +4782,12 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun startBrowserAiFabAnimation() {
-        btnAiAutoToggle.post {
-            if (isFinishing || isDestroyed) return@post
-            browserAiFabAnimators.forEach { it.cancel() }
-            browserAiFabAnimators.clear()
-
-            val bob = ObjectAnimator.ofFloat(
-                btnAiAutoToggle,
-                View.TRANSLATION_Y,
-                0f,
-                -5f * resources.displayMetrics.density,
-                0f,
-                2f * resources.displayMetrics.density,
-                0f
-            ).apply {
-                duration = 2800L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.RESTART
-                interpolator = AccelerateDecelerateInterpolator()
-            }
-            val scaleX = ObjectAnimator.ofFloat(
-                btnAiAutoToggle, View.SCALE_X, 1.0f, 1.045f, 1.0f
-            ).apply {
-                duration = 2100L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                interpolator = AccelerateDecelerateInterpolator()
-            }
-            val scaleY = ObjectAnimator.ofFloat(
-                btnAiAutoToggle, View.SCALE_Y, 1.0f, 1.045f, 1.0f
-            ).apply {
-                duration = 2100L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                interpolator = AccelerateDecelerateInterpolator()
-            }
-            browserAiFabAnimators.addAll(listOf(bob, scaleX, scaleY))
-            browserAiFabAnimators.forEach { it.start() }
-        }
+        // AI Auto pill is now docked cleanly inside the bottom toolbar matching Web; no floating bob animation needed.
+        browserAiFabAnimators.forEach { it.cancel() }
+        browserAiFabAnimators.clear()
+        btnAiAutoToggle.translationY = 0f
+        btnAiAutoToggle.scaleX = 1.0f
+        btnAiAutoToggle.scaleY = 1.0f
     }
 
     private fun refreshAiAutoUi() {
@@ -4807,14 +4805,14 @@ class BrowserActivity : AppCompatActivity() {
         if (::btnAiAutoToggle.isInitialized) {
             val active = browserActive || AppSessionData.galleryAiAutoActive
             btnAiAutoToggle.visibility = View.VISIBLE
-            btnAiAutoToggle.text = if (active) "AI AUTO ●" else "AI AUTO"
+            btnAiAutoToggle.text = if (active) "AI تلقائي ●" else "AI تلقائي"
             btnAiAutoToggle.setBackgroundResource(
-                if (active) R.drawable.bg_ai_auto_pill_active else R.drawable.bg_ai_auto_pill
+                if (active) R.drawable.bg_browser_ai_pill_active else R.drawable.bg_browser_ai_pill
             )
             btnAiAutoToggle.setTextColor(
-                Color.parseColor(if (active) "#D1FAE5" else "#E0F2FE")
+                Color.parseColor(if (active) "#D1FAE5" else "#E2E8F0")
             )
-            btnAiAutoToggle.alpha = if (active) 1.0f else 0.90f
+            btnAiAutoToggle.alpha = 1.0f
             btnAiAutoToggle.contentDescription = if (active) {
                 "إعدادات AI Auto — مفعّل"
             } else {
