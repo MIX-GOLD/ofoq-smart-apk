@@ -27,29 +27,30 @@
             android:background="@drawable/bg_selected_ring"
             android:visibility="gone" />
 
-        <!-- Top-Right (RTL Start): Circular Sky Check Badge matching Web -->
+        <!-- Top-Right (RTL Start): Sky Check Badge matching Web (visible only when selected) -->
         <ImageButton
             android:id="@+id/btnCheckOverlay"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
             android:layout_gravity="top|start"
-            android:layout_margin="6dp"
-            android:background="@drawable/bg_circle_overlay"
+            android:layout_margin="8dp"
+            android:background="@drawable/bg_circle_check_selected"
             android:contentDescription="تحديد الصورة"
             android:padding="5dp"
-            android:src="@drawable/ic_check" />
+            android:src="@drawable/ic_check_dark"
+            android:visibility="gone" />
 
-        <!-- Top-Left (RTL End): Subtle Translucent Expand Button -->
+        <!-- Top-Left (RTL End): Translucent Expand Button matching Web bg-zinc-700/75 -->
         <ImageButton
             android:id="@+id/btnExpandOverlay"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:layout_gravity="top|end"
-            android:layout_margin="6dp"
-            android:alpha="0.82"
+            android:layout_margin="8dp"
             android:background="@drawable/bg_circle_overlay"
             android:contentDescription="عرض مكبّر"
-            android:padding="6dp"
+            android:padding="8dp"
+            android:scaleType="centerInside"
             android:src="@drawable/ic_expand" />
     </FrameLayout>
 

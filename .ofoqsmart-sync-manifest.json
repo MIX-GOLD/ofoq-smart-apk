@@ -52,6 +52,7 @@
     "app/src/main/res/drawable/bg_download_square.xml",
     "app/src/main/res/drawable/bg_gallery_card.xml",
     "app/src/main/res/drawable/bg_gallery_card_selected.xml",
+    "app/src/main/res/drawable/bg_gallery_cta_rect.xml",
     "app/src/main/res/drawable/bg_gallery_footer_btn.xml",
     "app/src/main/res/drawable/bg_gallery_popup_card.xml",
     "app/src/main/res/drawable/bg_gradient_download.xml",

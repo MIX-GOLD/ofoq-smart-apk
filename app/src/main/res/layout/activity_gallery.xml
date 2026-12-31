@@ -2,15 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B0D13"
+    android:background="#121318"
     android:layoutDirection="rtl"
     android:orientation="vertical">
 
-    <!-- Header matching web top bar -->
+    <!-- Header matching Web ExtractedImagesView.tsx (#15161D) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="54dp"
-        android:background="#181920"
+        android:background="#15161D"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="8dp">
@@ -35,9 +35,9 @@
             android:maxLines="1"
             android:text="تصفية: 0 / 0"
             android:textAlignment="viewStart"
-            android:textColor="#F4F4F5"
+            android:textColor="#FFFFFF"
             android:textDirection="rtl"
-            android:textSize="15.5sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <ImageButton
@@ -80,11 +80,11 @@
         android:id="@+id/llGalleryStatsStrip"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#0B0D13"
+        android:background="#1B1C24"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp">
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp">
 
         <TextView
             android:id="@+id/tvGalleryStats"
@@ -94,7 +94,7 @@
             android:text="تم تحميل 0 من 0 صورة"
             android:textAlignment="viewStart"
             android:textColor="#A1A1AA"
-            android:textSize="11.5sp" />
+            android:textSize="12sp" />
 
         <!-- Deep scan ring is rendered centered inside the grid FrameLayout matching Web -->
 
@@ -132,7 +132,8 @@
             android:id="@+id/swGalleryDedupe"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="46dp"
+            android:layoutDirection="ltr"
+            android:minWidth="44dp"
             android:showText="false"
             android:thumb="@drawable/bg_switch_thumb"
             android:track="@drawable/bg_switch_track" />
@@ -315,28 +316,33 @@
             android:clipToPadding="false"
             android:padding="6dp" />
 
-        <!-- Centered Large Circular Deep Scan Progress Overlay matching Web -->
+        <!-- Bottom-Centered Circular Deep Scan Progress Ring matching Web ExtractedImagesView.tsx (96dp, #D4D4D8 inner disk, blue gradient arc) -->
         <FrameLayout
             android:id="@+id/deepScanOverlay"
-            android:layout_width="108dp"
-            android:layout_height="108dp"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_deep_scan_center_circle"
+            android:layout_width="96dp"
+            android:layout_height="96dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="16dp"
             android:elevation="18dp"
             android:visibility="gone">
 
             <ProgressBar
                 android:id="@+id/pbGalleryDeepRing"
-                android:layout_width="104dp"
-                android:layout_height="104dp"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
                 android:layout_gravity="center"
-                android:indeterminate="true"
-                android:indeterminateDrawable="@drawable/pb_deep_blue_arc" />
+                android:indeterminate="false"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/pb_deep_blue_arc" />
 
             <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="78dp"
+                android:layout_height="78dp"
                 android:layout_gravity="center"
+                android:background="@drawable/bg_deep_circle_gray"
+                android:elevation="4dp"
                 android:gravity="center"
                 android:orientation="vertical">
 
@@ -345,8 +351,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
-                    android:text="0%"
-                    android:textColor="#F8FAFC"
+                    android:text="% 0"
+                    android:textColor="#111827"
                     android:textDirection="ltr"
                     android:textSize="17sp"
                     android:textStyle="bold" />
@@ -355,10 +361,10 @@
                     android:id="@+id/tvGalleryDeepLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="1dp"
+                    android:layout_marginTop="2dp"
                     android:text="متعمق"
-                    android:textColor="#D4D4D8"
-                    android:textSize="10.5sp"
+                    android:textColor="#1F2937"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </FrameLayout>
@@ -450,43 +456,43 @@
         android:layout_height="1dp"
         android:background="#27272A" />
 
-    <!-- Bottom Action Bar matching Web: 2 balanced buttons (تحديد الكل + خيارات التحميل pill gradient) -->
+    <!-- Bottom Action Bar matching Web ExtractedImagesView.tsx (#15161D, 12dp rounded buttons) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#181920"
+        android:background="#15161D"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp">
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp">
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnSelectAll"
             android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_marginEnd="10dp"
             android:background="@drawable/bg_gallery_footer_btn"
             android:drawablePadding="6dp"
             android:drawableStart="@drawable/ic_select_all_checks"
             android:minWidth="0dp"
-            android:paddingHorizontal="16dp"
+            android:paddingHorizontal="14dp"
             android:text="تحديد الكل"
             android:textAllCaps="false"
-            android:textColor="#F4F4F5"
-            android:textSize="12.5sp"
+            android:textColor="#E4E4E7"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnDownloadSelected"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_save_cta_pill"
+            android:background="@drawable/bg_gallery_cta_rect"
             android:drawablePadding="8dp"
             android:drawableStart="@drawable/ic_download"
             android:gravity="center"
             android:paddingHorizontal="16dp"
-            android:text="خيارات التحميل (0)"
+            android:text="تحميل الكل (0)"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="14sp"

@@ -284,11 +284,12 @@ class GalleryActivity : AppCompatActivity() {
 
         btnDownloadSelected.setOnClickListener {
             val activeSelected = visibleImages.filter { selectedUrls.contains(it) }
-            if (activeSelected.isEmpty()) {
-                showGalleryNotice("اختر صورة واحدة على الأقل", 2400L)
+            val targets = if (activeSelected.isNotEmpty()) activeSelected else visibleImages
+            if (targets.isEmpty()) {
+                showGalleryNotice("لا توجد صور متاحة للتحميل حالياً", 2400L)
                 return@setOnClickListener
             }
-            showDownloadOptionsDialog(activeSelected)
+            showDownloadOptionsDialog(targets)
         }
 
         findViewById<Button>(R.id.btnDownloadZip).setOnClickListener {
@@ -1192,10 +1193,12 @@ class GalleryActivity : AppCompatActivity() {
         if (scanning && pct < 100) {
             deepRingHandler.removeCallbacksAndMessages(null)
             deepScanOverlay.visibility = View.VISIBLE
-            tvGalleryDeepPct.text = "\u202A$pct%\u202C"
+            pbGalleryDeepRing.progress = pct
+            tvGalleryDeepPct.text = "\u202A% $pct\u202C"
             tvGalleryDeepLabel.text = "متعمق"
         } else if (deepScanOverlay.visibility == View.VISIBLE) {
-            tvGalleryDeepPct.text = "\u202A100%\u202C"
+            pbGalleryDeepRing.progress = 100
+            tvGalleryDeepPct.text = "\u202A% 100\u202C"
             tvGalleryDeepLabel.text = "متعمق"
             deepRingHandler.postDelayed({
                 deepScanOverlay.visibility = View.GONE
@@ -1611,7 +1614,11 @@ class GalleryActivity : AppCompatActivity() {
 
     private fun updateSelectionUi() {
         val count = selectedUrls.count { visibleImages.contains(it) }
-        btnDownloadSelected.text = "خيارات التحميل ($count)"
+        btnDownloadSelected.text = if (count > 0) {
+            "خيارات التحميل ($count)"
+        } else {
+            "تحميل الكل (${visibleImages.size})"
+        }
         btnSelectAll.text = if (visibleImages.isNotEmpty() && visibleImages.all { selectedUrls.contains(it) }) {
             "إلغاء الكل"
         } else {
@@ -4374,15 +4381,26 @@ class GalleryActivity : AppCompatActivity() {
 
         override fun getItemCount(): Int = visibleImages.size
 
+        private fun formatBytesCompact(bytes: Long): String {
+            if (bytes <= 0L) return ""
+            return when {
+                bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+                bytes >= 1024L -> String.format(Locale.US, "%d KB", (bytes / 1024L).coerceAtLeast(1L))
+                else -> "$bytes B"
+            }
+        }
+
         override fun onBindViewHolder(holder: GalleryViewHolder, position: Int) {
             val url = visibleImages[position]
             holder.boundUrl = url
             holder.ivThumb.setImageDrawable(null)
             val cachedDims = dimensionsMap[url]
             val fmtLabel = formatMap[url]?.takeIf { it.isNotBlank() } ?: inferExt(url).uppercase(Locale.US)
+            val sizeLabel = formatBytesCompact(sizeBytesMap[url] ?: 0L)
+            val origIdx = allImages.indexOf(url).takeIf { it >= 0 } ?: position
             holder.tvDim.text = if (cachedDims != null) "${cachedDims.first} × ${cachedDims.second}" else "..."
-            holder.tvTypeSize.text = fmtLabel
-            holder.tvOrderNo.text = "No. ${position + 1}"
+            holder.tvTypeSize.text = if (sizeLabel.isNotEmpty()) "$fmtLabel - $sizeLabel" else fmtLabel
+            holder.tvOrderNo.text = "No. ${origIdx + 1}"
             holder.tvOrderNo.visibility = View.VISIBLE
             applyCardThumbSizing(holder, url)
 
@@ -4394,13 +4412,10 @@ class GalleryActivity : AppCompatActivity() {
             } else {
                 null
             }
-            holder.btnCheck.alpha = if (isSel) 1.0f else 0.50f
-            holder.btnCheck.setBackgroundResource(
-                if (isSel) R.drawable.bg_circle_check_selected else R.drawable.bg_circle_overlay
-            )
-            holder.btnCheck.setImageResource(
-                if (isSel) R.drawable.ic_check_dark else R.drawable.ic_check
-            )
+            holder.btnCheck.visibility = if (isSel) View.VISIBLE else View.GONE
+            holder.btnCheck.alpha = 1.0f
+            holder.btnCheck.setBackgroundResource(R.drawable.bg_circle_check_selected)
+            holder.btnCheck.setImageResource(R.drawable.ic_check_dark)
             val cornerPx = 12f * resources.displayMetrics.density
             holder.itemView.outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
@@ -4437,9 +4452,10 @@ class GalleryActivity : AppCompatActivity() {
                     }
 
                     val realFmt = meta.formatLabel.ifBlank { inferExt(url).uppercase(Locale.US) }
+                    val realSize = formatBytesCompact(meta.sizeBytes.takeIf { it > 0L } ?: (sizeBytesMap[url] ?: 0L))
                     holder.ivThumb.setImageBitmap(bmp)
                     holder.tvDim.text = "$trueW × $trueH"
-                    holder.tvTypeSize.text = realFmt
+                    holder.tvTypeSize.text = if (realSize.isNotEmpty()) "$realFmt - $realSize" else realFmt
                     applyCardThumbSizing(holder, url)
                 } else {
                     failedUrls.add(url)
@@ -4447,15 +4463,10 @@ class GalleryActivity : AppCompatActivity() {
                 updateStatsUi()
             }
 
+            // Web ExtractedImagesView.tsx parity: tapping the card toggles selection; ONLY expand icon opens lightbox
             holder.btnExpand.setOnClickListener { openLightbox(position) }
             holder.btnCheck.setOnClickListener { handleCardSelectOrRange(position, url) }
-            holder.itemView.setOnClickListener {
-                if (rangeMode) {
-                    handleCardSelectOrRange(position, url)
-                } else {
-                    openLightbox(position)
-                }
-            }
+            holder.itemView.setOnClickListener { handleCardSelectOrRange(position, url) }
             holder.itemView.setOnLongClickListener {
                 showCardContextMenu(position, url)
                 true
