@@ -4396,7 +4396,7 @@ class GalleryActivity : AppCompatActivity() {
             holder.ivThumb.setImageDrawable(null)
             val cachedDims = dimensionsMap[url]
             val fmtLabel = formatMap[url]?.takeIf { it.isNotBlank() } ?: inferExt(url).uppercase(Locale.US)
-            val sizeLabel = formatBytesCompact(sizeBytesMap[url] ?: 0L)
+            val sizeLabel = formatBytesCompact((sizeBytesMap[url] ?: 0).toLong())
             val origIdx = allImages.indexOf(url).takeIf { it >= 0 } ?: position
             holder.tvDim.text = if (cachedDims != null) "${cachedDims.first} × ${cachedDims.second}" else "..."
             holder.tvTypeSize.text = if (sizeLabel.isNotEmpty()) "$fmtLabel - $sizeLabel" else fmtLabel
@@ -4452,7 +4452,7 @@ class GalleryActivity : AppCompatActivity() {
                     }
 
                     val realFmt = meta.formatLabel.ifBlank { inferExt(url).uppercase(Locale.US) }
-                    val realSize = formatBytesCompact(meta.sizeBytes.takeIf { it > 0L } ?: (sizeBytesMap[url] ?: 0L))
+                    val realSize = formatBytesCompact(meta.sizeBytes.takeIf { it > 0L }?.toLong() ?: (sizeBytesMap[url] ?: 0).toLong())
                     holder.ivThumb.setImageBitmap(bmp)
                     holder.tvDim.text = "$trueW × $trueH"
                     holder.tvTypeSize.text = if (realSize.isNotEmpty()) "$realFmt - $realSize" else realFmt
