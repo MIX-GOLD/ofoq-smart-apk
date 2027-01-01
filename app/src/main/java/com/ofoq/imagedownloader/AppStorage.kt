@@ -100,6 +100,9 @@ object AppSessionData {
     var pendingFreeimageSavedCount: Int = 0
     var pendingFreeimageAlbumTitle: String = ""
     var pendingFreeimageAlbumDescription: String = ""
+    var pendingFreeimageCreateAlbumFirst: Boolean = false
+    var pendingFreeimageAlbumCreatedUrl: String = ""
+    var pendingFreeimageAlbumMenuOpened: Boolean = false
 
     var browserAiAutoActive: Boolean = false
     var galleryAiAutoActive: Boolean = false
@@ -138,6 +141,9 @@ object AppSessionData {
         pendingFreeimageSavedCount = 0
         pendingFreeimageAlbumTitle = ""
         pendingFreeimageAlbumDescription = ""
+        pendingFreeimageCreateAlbumFirst = false
+        pendingFreeimageAlbumCreatedUrl = ""
+        pendingFreeimageAlbumMenuOpened = false
     }
 
     fun resetPendingAiAutoImgBBFlow() {
@@ -226,6 +232,7 @@ object AppSettingsStore {
     private const val KEY_AI_AUTO_IMGBB = "ai_auto_imgbb_album_enabled"
     private const val KEY_AI_AUTO_QUALITY_MODE = "ai_auto_quality_mode"
     private const val KEY_IMGBB_PROFILE_URL = "imgbb_profile_url"
+    private const val KEY_FREEIMAGE_PROFILE_URL = "freeimage_profile_url"
     private const val KEY_AI_TAGS_API_URL = "ai_tags_api_url"
     private const val KEY_GAL_HIDE_ADS = "gallery_hide_ads"
     private const val KEY_GAL_DEDUPE = "gallery_remove_duplicates"
@@ -468,6 +475,33 @@ object AppSettingsStore {
         val safe = if (valid) trimmed else ""
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_IMGBB_PROFILE_URL, safe).apply()
+    }
+
+    fun getFreeimageProfileUrl(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_FREEIMAGE_PROFILE_URL, "") ?: ""
+
+    fun setFreeimageProfileUrl(context: Context, rawUrl: String) {
+        val trimmed = rawUrl.trim()
+        val parsed = try { Uri.parse(trimmed) } catch (_: Exception) { null }
+        val scheme = parsed?.scheme?.lowercase() ?: ""
+        val host = parsed?.host?.lowercase() ?: ""
+        val path = parsed?.path?.trim('/') ?: ""
+        val firstSeg = path.substringBefore('/').lowercase(Locale.ROOT)
+        val reserved = setOf(
+            "", "upload", "explore", "search", "login", "signup", "logout",
+            "about", "tos", "privacy", "contact", "page", "settings", "dashboard",
+            "account", "api", "plugin", "a", "i", "image", "images", "album", "albums"
+        )
+        val valid = (scheme == "https" || scheme == "http") &&
+            (host == "freeimage.host" || host.endsWith(".freeimage.host")) &&
+            path.isNotBlank() &&
+            !path.contains('/') &&
+            !reserved.contains(firstSeg)
+        if (!valid) return
+        val normalized = "${scheme}://${host}/${path}"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_FREEIMAGE_PROFILE_URL, normalized).apply()
     }
 
     fun getAiTagsApiUrl(context: Context): String {

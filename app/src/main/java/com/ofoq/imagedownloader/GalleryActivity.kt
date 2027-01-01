@@ -3759,6 +3759,9 @@ class GalleryActivity : AppCompatActivity() {
                         PixivFoldersStore.extractEnglishOnlyTags(aiSuggestedPixivTags, 30)
                             .joinToString(", ")
                     AppSessionData.pendingFreeimageAutoUpload = true
+                    AppSessionData.pendingFreeimageCreateAlbumFirst = true
+                    AppSessionData.pendingFreeimageAlbumCreatedUrl = ""
+                    AppSessionData.pendingFreeimageAlbumMenuOpened = false
                     AppSessionData.aiAutoTaskRunning = true
                     AppSessionData.galleryAiAutoActive = false
                     autoSelectAndOpenOptionsPending = false
@@ -3766,13 +3769,15 @@ class GalleryActivity : AppCompatActivity() {
                     aiAutoSaveInProgress = false
                     refreshGalleryAiAutoButton()
 
+                    val savedFreeimageProfile = AppSettingsStore.getFreeimageProfileUrl(this)
+                        .ifBlank { "https://freeimage.host/" }
                     Toast.makeText(
                         this,
-                        "أكد Android وجود مجلد Downloads/$targetFolder، وتأكدنا من حفظ الصور كلها داخله (${savedUris.size}/${targets.size}). الآن فقط نفتح Freeimage لمتابعة AI Auto.",
+                        "أكد Android وجود مجلد Downloads/$targetFolder (${savedUris.size}/${targets.size}). الآن نفتح صفحتك الرئيسية على Freeimage لإنشاء الألبوم وتجهيز القائمة.",
                         Toast.LENGTH_LONG
                     ).show()
                     val browserIntent = Intent(this, BrowserActivity::class.java).apply {
-                        putExtra(BrowserActivity.EXTRA_INITIAL_URL, "https://freeimage.host/upload")
+                        putExtra(BrowserActivity.EXTRA_INITIAL_URL, savedFreeimageProfile)
                         flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     }
                     startActivity(browserIntent)
