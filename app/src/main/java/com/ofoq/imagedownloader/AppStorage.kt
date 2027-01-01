@@ -127,7 +127,7 @@ object AppSessionData {
     var pendingPixivAnalyzedTags: List<String> = emptyList()
 
     fun normalizeFreeimageAlbumTitleKey(rawTitle: String): String =
-        rawTitle.trim().replace(Regex("\s+"), " ").lowercase(Locale.ROOT)
+        rawTitle.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
 
     fun hasCreatedFreeimageAlbumTitleInSession(rawTitle: String): Boolean {
         val key = normalizeFreeimageAlbumTitleKey(rawTitle)
@@ -1413,7 +1413,7 @@ object FreeimageUploadStore {
     private const val KEY_CREATED_TITLES = "created_album_titles_v1"
 
     fun normalizeTitleKey(rawTitle: String): String =
-        rawTitle.trim().replace(Regex("\s+"), " ").lowercase(Locale.ROOT)
+        rawTitle.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
 
     fun hasCreatedAlbumTitle(context: Context, rawTitle: String): Boolean {
         val key = normalizeTitleKey(rawTitle)
