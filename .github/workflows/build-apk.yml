@@ -1,5 +1,5 @@
 name: Build OfoqSmart APK
-run-name: Build OfoqSmart v3.32
+run-name: Build OfoqSmart v3.33
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build-apk:
@@ -183,6 +184,56 @@ jobs:
           EOF
           gh release create "$OFOQ_RELEASE_TAG" "$OFOQ_APK_PATH"             --title "OfoqSmart $OFOQ_RELEASE_TAG"             --notes-file release-notes.md
           echo "- **Direct APK download:** ${APK_DOWNLOAD_URL}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove previous failed runs after successful release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          expected_display_title="Build OfoqSmart $OFOQ_RELEASE_TAG"
+
+          # Read every page, matching only older failed runs from this workflow and exact version.
+          if ! failed_run_ids="$( 
+            gh api --paginate --slurp               "repos/$GITHUB_REPOSITORY/actions/workflows/build-apk.yml/runs?per_page=100"               | jq -r --arg current "$GITHUB_RUN_ID" --arg expected "$expected_display_title" '
+                  [ .[] | .workflow_runs[]?
+                    | select(
+                      (.id | tostring) != $current
+                      and .status == "completed"
+                      and .conclusion == "failure"
+                      and .display_title == $expected
+                    )
+                    | .id
+                  ] | .[]?
+                '
+          )"; then
+            echo "::warning::Could not list previous runs; keeping the existing Actions history."
+            echo "- **Failed-run cleanup:** skipped because GitHub could not list previous runs." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          deleted_count=0
+          retained_count=0
+          if [ -z "$failed_run_ids" ]; then
+            echo "No older failed runs found for $expected_display_title."
+            echo "- **Failed-run cleanup:** no older failed runs found for $OFOQ_RELEASE_TAG." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          while IFS= read -r old_run_id; do
+            [ -n "$old_run_id" ] || continue
+            if gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$old_run_id" >/dev/null; then
+              echo "Deleted previous failed run #$old_run_id ($expected_display_title)."
+              echo "- Deleted failed Actions run: #$old_run_id" >> "$GITHUB_STEP_SUMMARY"
+              deleted_count=$((deleted_count + 1))
+            else
+              echo "::warning::Could not delete previous failed run #$old_run_id; keeping it."
+              retained_count=$((retained_count + 1))
+            fi
+          done <<< "$failed_run_ids"
+
+          echo "Older failed runs deleted: $deleted_count; retained after API errors: $retained_count."
+          echo "- **Failed-run cleanup:** deleted $deleted_count older failed run(s); retained $retained_count because of API errors." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report build failure summary
         if: failure()
