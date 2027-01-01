@@ -731,11 +731,11 @@ class GalleryActivity : AppCompatActivity() {
         }
         val density = resources.displayMetrics.density
         val cursorSize = (52f * density).toInt()
-        val tag = "ofoq_dialog_smart_cursor"
-        var overlay = decor.findViewWithTag<FrameLayout>(tag)
+        val overlayTag = "ofoq_dialog_smart_cursor"
+        var overlay: FrameLayout? = decor.findViewWithTag<FrameLayout>(overlayTag)
         if (overlay == null) {
             overlay = FrameLayout(this).apply {
-                this.tag = tag
+                this.tag = overlayTag
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 clipChildren = false
                 clipToPadding = false
@@ -745,7 +745,7 @@ class GalleryActivity : AppCompatActivity() {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
             val arrow = ImageView(this).apply {
-                tag = "arrow"
+                this.tag = "arrow"
                 setImageResource(R.drawable.ic_smart_cursor)
                 pivotX = 4.5f * density
                 pivotY = 3.5f * density
@@ -756,7 +756,7 @@ class GalleryActivity : AppCompatActivity() {
                 topMargin = (22.5f * density).toInt()
             }
             val reticle = View(this).apply {
-                tag = "reticle"
+                this.tag = "reticle"
                 setBackgroundResource(R.drawable.bg_smart_reticle)
             }
             val reticleLp = FrameLayout.LayoutParams((36f * density).toInt(), (36f * density).toInt(), Gravity.CENTER)
@@ -767,17 +767,18 @@ class GalleryActivity : AppCompatActivity() {
             overlay.x = (decor.width * 0.5f - cursorSize / 2f).coerceAtLeast(0f)
             overlay.y = (decor.height * 0.72f - cursorSize / 2f).coerceAtLeast(0f)
         }
-        overlay.bringToFront()
+        val activeOverlay = overlay
+        activeOverlay.bringToFront()
         val decorLoc = IntArray(2)
         val targetLoc = IntArray(2)
         decor.getLocationOnScreen(decorLoc)
         targetView.getLocationOnScreen(targetLoc)
         val tx = (targetLoc[0] - decorLoc[0]) + targetView.width / 2f - cursorSize / 2f
         val ty = (targetLoc[1] - decorLoc[1]) + targetView.height / 2f - cursorSize / 2f
-        val arrowImg = overlay.findViewWithTag<ImageView>("arrow")
-        val reticleView = overlay.findViewWithTag<View>("reticle")
-        overlay.animate().cancel()
-        overlay.animate()
+        val arrowImg = activeOverlay.findViewWithTag<ImageView>("arrow")
+        val reticleView = activeOverlay.findViewWithTag<View>("reticle")
+        activeOverlay.animate().cancel()
+        activeOverlay.animate()
             .x(tx)
             .y(ty)
             .setDuration(260L)
@@ -786,7 +787,7 @@ class GalleryActivity : AppCompatActivity() {
                 arrowImg?.setImageResource(R.drawable.ic_smart_cursor_active)
                 reticleView?.setBackgroundResource(R.drawable.bg_smart_reticle_active)
                 arrowImg?.animate()?.scaleX(0.88f)?.scaleY(0.88f)?.setDuration(80L)?.start()
-                overlay.postDelayed({
+                activeOverlay.postDelayed({
                     if (!isFinishing && !isDestroyed) {
                         targetView.performClick()
                         onAfterClick?.invoke()
