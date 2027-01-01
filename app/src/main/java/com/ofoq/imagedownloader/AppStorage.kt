@@ -101,8 +101,10 @@ object AppSessionData {
     var pendingFreeimageAlbumTitle: String = ""
     var pendingFreeimageAlbumDescription: String = ""
     var pendingFreeimageCreateAlbumFirst: Boolean = false
+    var pendingFreeimageAlbumSubmitted: Boolean = false
     var pendingFreeimageAlbumCreatedUrl: String = ""
     var pendingFreeimageAlbumMenuOpened: Boolean = false
+    val createdFreeimageAlbumTitlesSession: MutableSet<String> = mutableSetOf()
 
     var browserAiAutoActive: Boolean = false
     var galleryAiAutoActive: Boolean = false
@@ -124,6 +126,19 @@ object AppSessionData {
     var pendingPixivAnalyzedTitle: String = ""
     var pendingPixivAnalyzedTags: List<String> = emptyList()
 
+    fun normalizeFreeimageAlbumTitleKey(rawTitle: String): String =
+        rawTitle.trim().replace(Regex("\s+"), " ").lowercase(Locale.ROOT)
+
+    fun hasCreatedFreeimageAlbumTitleInSession(rawTitle: String): Boolean {
+        val key = normalizeFreeimageAlbumTitleKey(rawTitle)
+        return key.isNotBlank() && createdFreeimageAlbumTitlesSession.contains(key)
+    }
+
+    fun recordCreatedFreeimageAlbumTitleInSession(rawTitle: String) {
+        val key = normalizeFreeimageAlbumTitleKey(rawTitle)
+        if (key.isNotBlank()) createdFreeimageAlbumTitlesSession.add(key)
+    }
+
     fun resetPendingFreeimageUpload() {
         pendingFreeimageBatchId = ""
         pendingFreeimageExpectedCount = 0
@@ -142,6 +157,7 @@ object AppSessionData {
         pendingFreeimageAlbumTitle = ""
         pendingFreeimageAlbumDescription = ""
         pendingFreeimageCreateAlbumFirst = false
+        pendingFreeimageAlbumSubmitted = false
         pendingFreeimageAlbumCreatedUrl = ""
         pendingFreeimageAlbumMenuOpened = false
     }
@@ -1394,6 +1410,30 @@ data class FreeimageUploadRecord(
 object FreeimageUploadStore {
     private const val PREFS = "ofoq_freeimage_uploads"
     private const val KEY_RECORDS = "records_v1"
+    private const val KEY_CREATED_TITLES = "created_album_titles_v1"
+
+    fun normalizeTitleKey(rawTitle: String): String =
+        rawTitle.trim().replace(Regex("\s+"), " ").lowercase(Locale.ROOT)
+
+    fun hasCreatedAlbumTitle(context: Context, rawTitle: String): Boolean {
+        val key = normalizeTitleKey(rawTitle)
+        if (key.isBlank()) return false
+        if (AppSessionData.hasCreatedFreeimageAlbumTitleInSession(rawTitle)) return true
+        val storedSet = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(KEY_CREATED_TITLES, emptySet()) ?: emptySet()
+        if (storedSet.any { normalizeTitleKey(it) == key }) return true
+        return getAll(context).any { normalizeTitleKey(it.albumTitle) == key }
+    }
+
+    fun recordCreatedAlbumTitle(context: Context, rawTitle: String) {
+        val key = normalizeTitleKey(rawTitle)
+        if (key.isBlank()) return
+        AppSessionData.recordCreatedFreeimageAlbumTitleInSession(rawTitle)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val updated = (prefs.getStringSet(KEY_CREATED_TITLES, emptySet()) ?: emptySet()).toMutableSet()
+        updated.add(key)
+        prefs.edit().putStringSet(KEY_CREATED_TITLES, updated).apply()
+    }
 
     private fun isAllowedUrl(raw: String): Boolean {
         return try {
@@ -1485,7 +1525,12 @@ object FreeimageUploadStore {
     }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_RECORDS).apply()
+        AppSessionData.createdFreeimageAlbumTitlesSession.clear()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_RECORDS)
+            .remove(KEY_CREATED_TITLES)
+            .apply()
     }
 }
 

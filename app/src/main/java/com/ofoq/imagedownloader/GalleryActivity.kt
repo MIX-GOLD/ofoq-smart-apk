@@ -823,6 +823,7 @@ class GalleryActivity : AppCompatActivity() {
         autoSelectAndOpenOptionsStarted = false
         aiAutoSaveInProgress = false
         AppSessionData.aiAutoTaskRunning = false
+        AppSessionData.resetPendingFreeimageUpload()
         aiAutoWaitRunnable?.let { autoDownloadHandler.removeCallbacks(it) }
         aiAutoWaitRunnable = null
         humanAutoSelectionTask?.let { autoDownloadHandler.removeCallbacks(it) }
@@ -3742,6 +3743,21 @@ class GalleryActivity : AppCompatActivity() {
                     failedImageNumbers.isEmpty()
 
                 if (localBatchFolderConfirmed) {
+                    val resolvedAlbumTitle = (
+                        customPrefix.ifBlank {
+                            aiSuggestedPixivTitle.ifBlank { pageTitle }
+                        }
+                    ).replace(Regex("\\s+"), " ").trim().take(80).ifBlank { "OfoqImages" }
+                    if (FreeimageUploadStore.hasCreatedAlbumTitle(this, resolvedAlbumTitle)) {
+                        AppSessionData.resetPendingFreeimageUpload()
+                        finishGalleryAiAutoFlow()
+                        Toast.makeText(
+                            this,
+                            "توقف Ofoq Smart Brain: الألبوم «$resolvedAlbumTitle» تم إنشاؤه مسبقًا على Freeimage. لن ننشئ ألبومًا بنفس الاسم مرتين.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@runOnUiThread
+                    }
                     AppSessionData.resetPendingFreeimageUpload()
                     AppSessionData.pendingFreeimageBatchId = "ofoq_ai_auto_${System.currentTimeMillis()}"
                     AppSessionData.pendingFreeimageExpectedCount = savedUris.size
@@ -3750,16 +3766,13 @@ class GalleryActivity : AppCompatActivity() {
                     AppSessionData.pendingFreeimageLocalFolderPath = "Downloads/$targetFolder"
                     AppSessionData.pendingFreeimageSavedCount = savedUris.size
                     AppSessionData.pendingFreeimageLocalFolderReady = true
-                    AppSessionData.pendingFreeimageAlbumTitle = (
-                        customPrefix.ifBlank {
-                            aiSuggestedPixivTitle.ifBlank { pageTitle }
-                        }
-                    ).replace(Regex("\\s+"), " ").trim().take(80).ifBlank { "OfoqImages" }
+                    AppSessionData.pendingFreeimageAlbumTitle = resolvedAlbumTitle
                     AppSessionData.pendingFreeimageAlbumDescription =
                         PixivFoldersStore.extractEnglishOnlyTags(aiSuggestedPixivTags, 30)
                             .joinToString(", ")
                     AppSessionData.pendingFreeimageAutoUpload = true
                     AppSessionData.pendingFreeimageCreateAlbumFirst = true
+                    AppSessionData.pendingFreeimageAlbumSubmitted = false
                     AppSessionData.pendingFreeimageAlbumCreatedUrl = ""
                     AppSessionData.pendingFreeimageAlbumMenuOpened = false
                     AppSessionData.aiAutoTaskRunning = true

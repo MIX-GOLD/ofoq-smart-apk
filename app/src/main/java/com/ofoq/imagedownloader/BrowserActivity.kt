@@ -916,8 +916,15 @@ class BrowserActivity : AppCompatActivity() {
         fun onFreeimageAlbumStage(stage: String, albumUrl: String, message: String) {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (stage != "failed" &&
+                    stage != "duplicate_album" &&
+                    stage != "awaiting_login" &&
+                    (!AppSessionData.pendingFreeimageAutoUpload || !AppSessionData.pendingFreeimageCreateAlbumFirst)
+                ) {
+                    return@runOnUiThread
+                }
                 val stepDone = when (stage) {
-                    "step_0_navigating_profile" -> 0
+                    "back_1_account_icon", "back_2_my_profile", "step_0_navigating_profile" -> 0
                     "step_1_create_album" -> 1
                     "step_2_title" -> 2
                     "step_3_tags" -> 3
@@ -928,19 +935,34 @@ class BrowserActivity : AppCompatActivity() {
                     else -> 0
                 }
                 val cleanMessage = message.trim().ifBlank { "Ofoq Smart Brain: متابعة إنشاء الألبوم التلقائي..." }
-                refreshImgbbBatchBar(stepDone, 7, "Ofoq Smart Brain: $cleanMessage", true)
                 if (albumUrl.startsWith("http") && isFreeimageAlbumUrl(albumUrl)) {
                     AppSessionData.pendingFreeimageAlbumCreatedUrl = albumUrl
+                    val createdTitle = AppSessionData.pendingFreeimageAlbumTitle.trim()
+                    if (createdTitle.isNotBlank()) {
+                        FreeimageUploadStore.recordCreatedAlbumTitle(this@BrowserActivity, createdTitle)
+                    }
                 }
                 when (stage) {
+                    "step_6_save" -> {
+                        AppSessionData.pendingFreeimageAlbumSubmitted = true
+                        val createdTitle = AppSessionData.pendingFreeimageAlbumTitle.trim()
+                        if (createdTitle.isNotBlank()) {
+                            FreeimageUploadStore.recordCreatedAlbumTitle(this@BrowserActivity, createdTitle)
+                        }
+                        refreshImgbbBatchBar(stepDone, 7, "Ofoq Smart Brain: $cleanMessage", true)
+                    }
                     "menu_opened" -> {
                         AppSessionData.pendingFreeimageAlbumMenuOpened = true
+                        AppSessionData.pendingFreeimageAlbumSubmitted = false
                         AppSessionData.pendingFreeimageCreateAlbumFirst = false
                         AppSessionData.pendingFreeimageAutoUpload = false
                         AppSessionData.aiAutoTaskRunning = false
                         AppSessionData.galleryAiAutoActive = false
-                        AppSessionData.browserAiAutoActive = AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity)
+                        AppSessionData.browserAiAutoActive =
+                            AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity) ||
+                            AppSettingsStore.isAiAutoFolderEnabled(this@BrowserActivity)
                         refreshAiAutoUi()
+                        refreshImgbbBatchBar(7, 7, "Ofoq Smart Brain: $cleanMessage", true)
                         if (!isCursorPreviewRunning) hideBrowserAiCursor()
                         Toast.makeText(
                             this@BrowserActivity,
@@ -948,9 +970,19 @@ class BrowserActivity : AppCompatActivity() {
                             Toast.LENGTH_LONG
                         ).show()
                     }
-                    "awaiting_login", "failed" -> {
-                        if (!isCursorPreviewRunning) hideBrowserAiCursor()
-                        Toast.makeText(this@BrowserActivity, cleanMessage, Toast.LENGTH_LONG).show()
+                    "awaiting_login", "duplicate_album", "failed" -> {
+                        stopAllAiAutoAndSmartBrainAutomations(
+                            disableAllModes = false,
+                            reasonMessage = null,
+                            keepTopBarError = true
+                        )
+                        val errorPrefix = if (stage == "duplicate_album") "" else "توقف عند الخطأ (لن يعاد التشغيل من البداية): "
+                        val finalMsg = errorPrefix + cleanMessage
+                        refreshImgbbBatchBar(0, 7, finalMsg, true)
+                        Toast.makeText(this@BrowserActivity, finalMsg, Toast.LENGTH_LONG).show()
+                    }
+                    else -> {
+                        refreshImgbbBatchBar(stepDone, 7, "Ofoq Smart Brain: $cleanMessage", true)
                     }
                 }
             }
@@ -1251,10 +1283,15 @@ class BrowserActivity : AppCompatActivity() {
             }
         }
         val preferUrl: (List<String>) -> String? = { urls ->
-            if (createAlbumFirst) {
+            if (createAlbumFirst && AppSessionData.pendingFreeimageAlbumSubmitted) {
                 urls.firstOrNull { isFreeimageAlbumUrl(it) }
                     ?: urls.firstOrNull { isFreeimageProfilePath(it) }
                     ?: urls.firstOrNull { isTarget(it) && !it.contains("/upload", ignoreCase = true) }
+                    ?: urls.firstOrNull { isTarget(it) }
+            } else if (createAlbumFirst) {
+                urls.firstOrNull { isFreeimageProfilePath(it) }
+                    ?: urls.firstOrNull { isTarget(it) && !it.contains("/upload", ignoreCase = true) && !isFreeimageAlbumUrl(it) }
+                    ?: urls.firstOrNull { isFreeimageAlbumUrl(it) }
                     ?: urls.firstOrNull { isTarget(it) }
             } else {
                 urls.firstOrNull { isTarget(it) && it.contains("/upload", ignoreCase = true) }
@@ -2167,10 +2204,25 @@ class BrowserActivity : AppCompatActivity() {
             !AppSessionData.pendingFreeimageCreateAlbumFirst ||
             AppSessionData.pendingFreeimageAlbumMenuOpened
         ) return
+        val targetAlbumTitle = AppSessionData.pendingFreeimageAlbumTitle.ifBlank { "OfoqImages" }
+        if (!AppSessionData.pendingFreeimageAlbumSubmitted &&
+            FreeimageUploadStore.hasCreatedAlbumTitle(this, targetAlbumTitle)
+        ) {
+            val dupMsg = "الألبوم «$targetAlbumTitle» تم إنشاؤه مسبقًا. لن ننشئ ألبومًا بنفس الاسم مرتين."
+            stopAllAiAutoAndSmartBrainAutomations(
+                disableAllModes = false,
+                reasonMessage = null,
+                keepTopBarError = true
+            )
+            refreshImgbbBatchBar(0, 7, dupMsg, true)
+            Toast.makeText(this, dupMsg, Toast.LENGTH_LONG).show()
+            return
+        }
         val taskJson = JSONObject().apply {
-            put("title", AppSessionData.pendingFreeimageAlbumTitle.ifBlank { "OfoqImages" })
+            put("title", targetAlbumTitle)
             put("description", AppSessionData.pendingFreeimageAlbumDescription)
             put("privacy", "private")
+            put("albumSubmitted", AppSessionData.pendingFreeimageAlbumSubmitted)
         }.toString()
         val script = "window.__ofoqFreeimageAlbumTask = $taskJson;\n" + """
 (function() {
@@ -2180,11 +2232,45 @@ class BrowserActivity : AppCompatActivity() {
     var task = window.__ofoqFreeimageAlbumTask || {};
     var albumTitle = String(task.title || 'OfoqImages').trim() || 'OfoqImages';
     var albumTags = String(task.description || '').trim();
+    var albumSubmitted = !!task.albumSubmitted;
+    window.__ofoqFreeimageAlbumAborted = false;
+    window.__ofoqFreeimageAlbumTimers = window.__ofoqFreeimageAlbumTimers || [];
     if (window.__ofoqFreeimageAlbumFlowRunning) return;
     window.__ofoqFreeimageAlbumFlowRunning = true;
 
+    function isAborted() {
+      return !!window.__ofoqFreeimageAlbumAborted;
+    }
+    function trackTimer(fn, ms) {
+      if (isAborted()) return 0;
+      var id = setTimeout(function() {
+        if (isAborted()) {
+          window.__ofoqFreeimageAlbumFlowRunning = false;
+          return;
+        }
+        fn();
+      }, ms);
+      window.__ofoqFreeimageAlbumTimers.push(id);
+      return id;
+    }
+    function trackInterval(fn, ms) {
+      if (isAborted()) return 0;
+      var id = setInterval(function() {
+        if (isAborted()) {
+          clearInterval(id);
+          window.__ofoqFreeimageAlbumFlowRunning = false;
+          return;
+        }
+        fn(id);
+      }, ms);
+      window.__ofoqFreeimageAlbumTimers.push(id);
+      return id;
+    }
     function norm(s) {
       return String(s || '').replace(/\s+/g, ' ').trim();
+    }
+    function normTitle(s) {
+      return norm(s).toLowerCase();
     }
     function isVis(el) {
       if (!el) return false;
@@ -2200,9 +2286,15 @@ class BrowserActivity : AppCompatActivity() {
         }
       } catch (e) {}
     }
+    function failOnce(stage, msg) {
+      window.__ofoqFreeimageAlbumAborted = true;
+      window.__ofoqFreeimageAlbumFlowRunning = false;
+      hideCursor();
+      sendStage(stage || 'failed', msg);
+    }
     function cursorTo(el, label, clicking) {
       try {
-        if (!el || !window.OfoqBridge || typeof window.OfoqBridge.onAiCursorTarget !== 'function') return { nx: 0.5, ny: 0.5 };
+        if (isAborted() || !el || !window.OfoqBridge || typeof window.OfoqBridge.onAiCursorTarget !== 'function') return { nx: 0.5, ny: 0.5 };
         var r = el.getBoundingClientRect();
         var vw = Math.max(1, window.innerWidth || 360);
         var vh = Math.max(1, window.innerHeight || 640);
@@ -2222,10 +2314,11 @@ class BrowserActivity : AppCompatActivity() {
       } catch (e) {}
     }
     function tapEl(el, label, afterCb) {
-      if (!el) return;
+      if (!el || isAborted()) return;
       try { el.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch (e) {}
       var pos = cursorTo(el, 'تحديد الهدف · ' + label, false);
-      setTimeout(function() {
+      trackTimer(function() {
+        if (isAborted()) return;
         var pos2 = cursorTo(el, 'نقر · ' + label, true);
         try {
           if (window.OfoqBridge && typeof window.OfoqBridge.onFreeimageNativeTap === 'function') {
@@ -2233,7 +2326,7 @@ class BrowserActivity : AppCompatActivity() {
           }
         } catch (e) {}
         try { el.click(); } catch (e) {}
-        if (typeof afterCb === 'function') setTimeout(afterCb, 380);
+        if (typeof afterCb === 'function') trackTimer(afterCb, 380);
       }, 380);
     }
     function setNativeVal(el, val) {
@@ -2272,6 +2365,74 @@ class BrowserActivity : AppCompatActivity() {
         return /إنشاء\s*ألبوم\s*جديد|create\s*new\s*album/i.test(t);
       }) || null;
     }
+    function hasDuplicateAlbumInDom(title) {
+      var key = normTitle(title);
+      if (!key) return false;
+      var albumTitleNodes = Array.prototype.slice.call(document.querySelectorAll(
+        '.list-item-desc-title a,.list-item-title a,[data-type="album"] .list-item-desc-title,[data-type="album"] a[href*="/a/"],a[href*="/a/"]'
+      ));
+      return albumTitleNodes.some(function(el) {
+        if (!isVis(el)) return false;
+        var txt = normTitle(el.innerText || el.textContent || el.getAttribute('title') || '');
+        return txt === key;
+      });
+    }
+    function findAccountBadgeBtn() {
+      var explicit = document.querySelector(
+        '#top-bar-user,#top-bar [data-nav="user"],.top-bar [data-nav="user"],header [data-nav="user"],[data-action="top-bar-user"],[data-action*="user-menu"],.top-btn-user,#top-bar .pop-btn[data-nav*="user"]'
+      );
+      if (explicit && isVis(explicit)) {
+        return (explicit.closest && explicit.closest('a,button,li,[role="button"],[data-action],.pop-btn')) || explicit;
+      }
+      var vw = Math.max(1, window.innerWidth || 360);
+      var pool = Array.prototype.slice.call(document.querySelectorAll(
+        '#top-bar a,#top-bar button,#top-bar li,#top-bar [role="button"],#top-bar [data-action],#top-bar .pop-btn,' +
+        '.top-bar a,.top-bar button,.top-bar li,.top-bar [role="button"],.top-bar [data-action],.top-bar .pop-btn,' +
+        'header a,header button,header li,header [role="button"],header [data-action]'
+      ));
+      var candidates = pool.filter(function(el) {
+        if (!isVis(el)) return false;
+        var r = el.getBoundingClientRect();
+        if (r.top < -10 || r.top > 150) return false;
+        if (r.width < 20 || r.height < 20 || r.width > 120 || r.height > 96) return false;
+        if (r.right < vw * 0.72) return false;
+        var hint = [
+          el.className || '', el.id || '', el.getAttribute('aria-label') || '',
+          el.getAttribute('title') || '', el.getAttribute('data-action') || '',
+          el.getAttribute('data-nav') || '', el.innerHTML || ''
+        ].join(' ').toLowerCase();
+        if (/(bell|notif|notification|alert|menu|bars|hamburger|top-bar-menu)/i.test(hint)) return false;
+        return true;
+      });
+      candidates.sort(function(a, b) {
+        return b.getBoundingClientRect().right - a.getBoundingClientRect().right;
+      });
+      return candidates[0] || null;
+    }
+    function findMyProfileMenuItem() {
+      var items = Array.prototype.slice.call(document.querySelectorAll('a,button,li,[role="menuitem"],div,span'));
+      var exact = items.find(function(el) {
+        if (!isVis(el)) return false;
+        var r = el.getBoundingClientRect();
+        if (r.height < 20 || r.height > 110 || r.width < 80) return false;
+        var t = norm(el.innerText || el.textContent || '');
+        return /^(ملفي\s*الشخصي|my\s*profile|profile)$/i.test(t);
+      });
+      if (exact) {
+        return (exact.closest && exact.closest('a,button,li,[role="menuitem"]')) || exact;
+      }
+      var loose = items.find(function(el) {
+        if (!isVis(el)) return false;
+        var r = el.getBoundingClientRect();
+        if (r.height < 20 || r.height > 110 || r.width < 80) return false;
+        var t = norm(el.innerText || el.textContent || '');
+        return /ملفي\s*الشخصي|my\s*profile/i.test(t) && t.length <= 40;
+      });
+      if (loose) {
+        return (loose.closest && loose.closest('a,button,li,[role="menuitem"]')) || loose;
+      }
+      return null;
+    }
     function findProfileUrlInDom() {
       var links = Array.prototype.slice.call(document.querySelectorAll('a[href]'));
       var preferred = links.find(function(a) {
@@ -2282,65 +2443,117 @@ class BrowserActivity : AppCompatActivity() {
           if (parts.length !== 1 || isReservedSegment(parts[0])) return false;
           var txt = norm(a.innerText || a.textContent || a.getAttribute('title') || '');
           return /ملفي|الملف الشخصي|profile|my profile|ألبوماتي|albums/i.test(txt) ||
-            !!a.closest('.top-bar,header,[data-nav="user"],.user-menu,.pop-box');
+            !!a.closest('#top-bar,.top-bar,header,[data-nav="user"],.user-menu,.pop-box');
         } catch (e) { return false; }
       });
       if (preferred) {
         try { return new URL(preferred.href, location.origin).href.split('#')[0]; } catch (e) {}
       }
-      var fallback = links.find(function(a) {
-        try {
-          var u = new URL(a.href, location.origin);
-          if (u.hostname.toLowerCase().indexOf('freeimage.host') === -1) return false;
-          var parts = (u.pathname || '').replace(/^\/+|\/+$/g, '').split('/');
-          return parts.length === 1 && !isReservedSegment(parts[0]);
-        } catch (e) { return false; }
-      });
-      return fallback ? new URL(fallback.href, location.origin).href.split('#')[0] : '';
+      return '';
     }
     function findHamburgerMenuBtn() {
-      var explicit = document.querySelector(
-        '.top-bar [data-action="top-bar-menu"],header [data-action="top-bar-menu"],[data-nav="menu"],.top-bar .pop-btn-menu,.header-icon-menu'
-      );
-      if (explicit && isVis(explicit)) return explicit;
-      var candidates = Array.prototype.slice.call(document.querySelectorAll(
-        '.top-bar a,.top-bar button,.top-bar [role="button"],header a,header button,header [role="button"],.top-bar .pop-btn'
-      ));
+      var selectors = [
+        '#top-bar [data-action="top-bar-menu-full"]',
+        '#top-bar [data-action="top-bar-menu"]',
+        '#top-bar [data-action*="menu"]',
+        '.top-bar [data-action="top-bar-menu-full"]',
+        '.top-bar [data-action="top-bar-menu"]',
+        '.top-bar [data-action*="menu"]',
+        'header [data-action*="menu"]',
+        '[data-action="top-bar-menu-full"]',
+        '[data-action="top-bar-menu"]',
+        '[data-nav="menu"]',
+        '[data-nav*="menu"]',
+        '.pop-btn-menu',
+        '.header-icon-menu',
+        '#top-bar .fa-bars',
+        '#top-bar .icon-menu',
+        '#top-bar .icon-bars',
+        '.top-bar .fa-bars',
+        '.top-bar .icon-menu',
+        '.top-bar .icon-bars',
+        'header .fa-bars',
+        'header .icon-menu',
+        'header .icon-bars'
+      ];
+      for (var i = 0; i < selectors.length; i++) {
+        var matched = document.querySelectorAll(selectors[i]);
+        for (var j = 0; j < matched.length; j++) {
+          var node = matched[j];
+          var clickable = (node.closest && node.closest('a,button,li,[role="button"],[data-action]')) || node;
+          if (clickable && isVis(clickable)) {
+            var r0 = clickable.getBoundingClientRect();
+            if (r0.width <= 130 && r0.height <= 110) return clickable;
+          }
+        }
+      }
+      var headerRoots = document.querySelectorAll('#top-bar,.top-bar,header,nav,[id*="top-bar"]');
+      var candidates = [];
+      for (var h = 0; h < headerRoots.length; h++) {
+        var inner = headerRoots[h].querySelectorAll('a,button,li,[role="button"],[data-action],span,div,i,svg');
+        for (var k = 0; k < inner.length; k++) candidates.push(inner[k]);
+      }
+      var vw = Math.max(1, window.innerWidth || 360);
       var byHint = candidates.find(function(el) {
         if (!isVis(el)) return false;
         var r = el.getBoundingClientRect();
-        if (r.top > 130) return false;
+        if (r.top < -10 || r.top > 160 || r.width > 130 || r.height > 110) return false;
         var hint = [
           el.className || '', el.id || '', el.getAttribute('aria-label') || '',
           el.getAttribute('title') || '', el.getAttribute('data-action') || '',
-          el.innerHTML || ''
+          el.getAttribute('data-nav') || '', el.innerHTML || ''
         ].join(' ').toLowerCase();
-        return /(menu|bars|hamburger|sidebar|drawer|nav|القائمة|تصفح)/i.test(hint) && !/(bell|notification|user|avatar)/i.test(hint);
+        if (/(bell|notif|user|avatar|account|logo|search|close)/i.test(hint)) return false;
+        return /(menu|bars|hamburger|sidebar|drawer|top-bar-menu|القائمة|تصفح|≡|☰)/i.test(hint);
       });
-      if (byHint) return byHint;
-      var topLeft = candidates.filter(function(el) {
+      if (byHint) {
+        return (byHint.closest && byHint.closest('a,button,li,[role="button"],[data-action]')) || byHint;
+      }
+      var topLeftPool = Array.prototype.slice.call(
+        document.querySelectorAll(
+          '#top-bar a,#top-bar button,#top-bar li,#top-bar [data-action],#top-bar span,#top-bar div,#top-bar svg,#top-bar i,' +
+          '.top-bar a,.top-bar button,.top-bar li,.top-bar [data-action],.top-bar span,.top-bar div,.top-bar svg,.top-bar i,' +
+          'header a,header button,header li,header [data-action],header span,header div,header svg,header i'
+        )
+      ).filter(function(el) {
         if (!isVis(el)) return false;
         var r = el.getBoundingClientRect();
-        return r.top >= 0 && r.top <= 120 && r.width <= 96 && r.height <= 96 &&
-          r.left < (window.innerWidth || 360) * 0.28;
+        if (r.top < -4 || r.top > 150) return false;
+        if (r.width < 14 || r.height < 14 || r.width > 110 || r.height > 96) return false;
+        if (r.left > vw * 0.25) return false;
+        var cls = String(el.className || '').toLowerCase();
+        var href = String((el.getAttribute && el.getAttribute('href')) || '').trim();
+        if (cls.indexOf('logo') !== -1 || (el.querySelector && el.querySelector('img[alt*="logo" i]'))) return false;
+        if (href && href !== '#' && href.indexOf('javascript:') !== 0 && !/menu|nav/i.test(cls)) return false;
+        return true;
       });
-      topLeft.sort(function(a, b) {
-        return a.getBoundingClientRect().left - b.getBoundingClientRect().left;
+      topLeftPool.sort(function(a, b) {
+        var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        if (Math.abs(ra.left - rb.left) > 6) return ra.left - rb.left;
+        return (ra.width * ra.height) - (rb.width * rb.height);
       });
-      return topLeft[0] || null;
+      if (topLeftPool[0]) {
+        var picked = topLeftPool[0];
+        return (picked.closest && picked.closest('a,button,li,[role="button"],[data-action]')) || picked;
+      }
+      return null;
     }
     function isHamburgerMenuOpen() {
+      var fullMenu = document.querySelector('#top-bar-menu-full,.top-bar-menu-full,[data-content="top-bar-menu-full"],.menu-box,.off-canvas.is-open');
+      if (fullMenu && isVis(fullMenu)) return true;
       var items = Array.prototype.slice.call(document.querySelectorAll('a,button,li,div'));
       return items.some(function(el) {
         if (!isVis(el)) return false;
         var r = el.getBoundingClientRect();
-        if (r.height > 120 || r.width < 120) return false;
+        if (r.top < 55 || r.height > 120 || r.width < 100) return false;
         var t = norm(el.innerText || el.textContent || '');
-        return /^(رفع|Upload|تصفح|Explore|القائمة|Menu)$/i.test(t);
+        return /^(رفع|Upload|استكشف|تصفح|Explore|القائمة|Menu|إغلاق|Close)$/i.test(t);
       });
     }
 
     function runStep7OnAlbumPage(attempt) {
+      if (isAborted()) return;
+      try { window.scrollTo(0, 0); } catch (e) {}
       if (isHamburgerMenuOpen()) {
         window.__ofoqFreeimageAlbumFlowRunning = false;
         hideCursor();
@@ -2349,29 +2562,29 @@ class BrowserActivity : AppCompatActivity() {
       }
       var menuBtn = findHamburgerMenuBtn();
       if (!menuBtn) {
-        if (attempt < 20) {
-          setTimeout(function() { runStep7OnAlbumPage(attempt + 1); }, 350);
+        if (attempt < 14) {
+          trackTimer(function() { runStep7OnAlbumPage(attempt + 1); }, 350);
         } else {
-          window.__ofoqFreeimageAlbumFlowRunning = false;
-          sendStage('failed', 'تم فتح صفحة الألبوم، لكن لم نعثر على زر القائمة ☰.');
+          failOnce('failed', 'تم فتح صفحة الألبوم، لكن لم نعثر على زر القائمة ☰.');
         }
         return;
       }
       sendStage('step_7_menu', '7. فتحت صفحة الألبوم؛ جاري الضغط على القائمة ☰...');
       tapEl(menuBtn, 'القائمة ☰', function() {
-        setTimeout(function() {
+        trackTimer(function() {
+          if (isAborted()) return;
           if (isHamburgerMenuOpen()) {
             window.__ofoqFreeimageAlbumFlowRunning = false;
             hideCursor();
             sendStage('menu_opened', 'تم إنشاء الألبوم الخاص وفتح القائمة ☰ بنجاح.');
-          } else if (attempt < 3) {
+          } else if (attempt < 2) {
             runStep7OnAlbumPage(attempt + 1);
           } else {
             window.__ofoqFreeimageAlbumFlowRunning = false;
             hideCursor();
             sendStage('menu_opened', 'تم الضغط على القائمة ☰ في صفحة الألبوم.');
           }
-        }, 480);
+        }, 500);
       });
     }
 
@@ -2388,13 +2601,13 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     function runSteps2To6InModal(attempt) {
+      if (isAborted()) return;
       var modal = findModalRoot();
       if (!modal) {
-        if (attempt < 24) {
-          setTimeout(function() { runSteps2To6InModal(attempt + 1); }, 260);
+        if (attempt < 20) {
+          trackTimer(function() { runSteps2To6InModal(attempt + 1); }, 280);
         } else {
-          window.__ofoqFreeimageAlbumFlowRunning = false;
-          sendStage('failed', 'لم تفتح نافذة إنشاء الألبوم الجديد بعد الضغط.');
+          failOnce('failed', 'لم تفتح نافذة إنشاء الألبوم الجديد بعد الضغط.');
         }
         return;
       }
@@ -2403,8 +2616,10 @@ class BrowserActivity : AppCompatActivity() {
         'input[name="form-album-name"],input[name*="album"][name*="name"],input[name="name"],input[type="text"]'
       );
       if (!titleInput || !isVis(titleInput)) {
-        if (attempt < 24) {
-          setTimeout(function() { runSteps2To6InModal(attempt + 1); }, 260);
+        if (attempt < 20) {
+          trackTimer(function() { runSteps2To6InModal(attempt + 1); }, 280);
+        } else {
+          failOnce('failed', 'لم يظهر حقل «اسم الألبوم» داخل النافذة.');
         }
         return;
       }
@@ -2412,13 +2627,13 @@ class BrowserActivity : AppCompatActivity() {
       // Step 2: Album title
       sendStage('step_2_title', '2. كتابة عنوان الألبوم: ' + albumTitle);
       cursorTo(titleInput, 'تحديد الهدف · اسم الألبوم', false);
-      setTimeout(function() {
+      trackTimer(function() {
         cursorTo(titleInput, 'كتابة · ' + albumTitle, true);
         try { titleInput.focus(); titleInput.click(); } catch (e) {}
         setNativeVal(titleInput, albumTitle);
 
         // Step 3: Album description (comma-separated English tags)
-        setTimeout(function() {
+        trackTimer(function() {
           var descField = modal.querySelector(
             'textarea[name="form-album-description"],textarea[name*="description"],textarea'
           );
@@ -2426,7 +2641,7 @@ class BrowserActivity : AppCompatActivity() {
             sendStage('step_3_tags', '3. كتابة الوسوم في وصف الألبوم...');
             cursorTo(descField, 'تحديد الهدف · وصف الألبوم (الوسوم)', false);
           }
-          setTimeout(function() {
+          trackTimer(function() {
             if (descField && isVis(descField)) {
               cursorTo(descField, 'كتابة الوسوم · ' + (albumTags || 'بدون وسوم'), true);
               try { descField.focus(); descField.click(); } catch (e) {}
@@ -2434,7 +2649,7 @@ class BrowserActivity : AppCompatActivity() {
             }
 
             // Step 4 & 5: Album privacy -> Private (just me)
-            setTimeout(function() {
+            trackTimer(function() {
               var privacySelect = modal.querySelector(
                 'select[name="form-album-privacy"],select[name*="privacy"],select'
               );
@@ -2442,7 +2657,7 @@ class BrowserActivity : AppCompatActivity() {
                 sendStage('step_4_privacy', '4. فتح قائمة خصوصية الألبوم...');
                 cursorTo(privacySelect, 'تحديد الهدف · خصوصية الألبوم', false);
               }
-              setTimeout(function() {
+              trackTimer(function() {
                 if (privacySelect) {
                   var options = Array.prototype.slice.call(privacySelect.options || []);
                   var privateOnlyOpt = options.find(function(o) {
@@ -2465,7 +2680,7 @@ class BrowserActivity : AppCompatActivity() {
                 }
 
                 // Step 6: Save changes
-                setTimeout(function() {
+                trackTimer(function() {
                   var saveBtn = Array.prototype.slice.call(
                     modal.querySelectorAll('button,input[type="submit"],[role="button"]')
                   ).find(function(b) {
@@ -2475,21 +2690,19 @@ class BrowserActivity : AppCompatActivity() {
                   }) || modal.querySelector('button[type="submit"],input[type="submit"]');
 
                   if (!saveBtn) {
-                    window.__ofoqFreeimageAlbumFlowRunning = false;
-                    sendStage('failed', 'لم نعثر على زر حفظ التغييرات داخل نافذة الألبوم.');
+                    failOnce('failed', 'لم نعثر على زر حفظ التغييرات داخل نافذة الألبوم.');
                     return;
                   }
                   sendStage('step_6_save', '6. حفظ التغييرات وفتح صفحة الألبوم...');
                   tapEl(saveBtn, 'حفظ التغييرات', function() {
-                    // Watch for either SPA redirect to /a/... or full page reload (handled by onPageFinished)
                     var waitStarted = Date.now();
-                    var watcher = setInterval(function() {
+                    trackInterval(function(watcherId) {
                       if (isAlbumPageUrl()) {
-                        clearInterval(watcher);
-                        setTimeout(function() { runStep7OnAlbumPage(0); }, 450);
+                        clearInterval(watcherId);
+                        trackTimer(function() { runStep7OnAlbumPage(0); }, 450);
                       } else if (Date.now() - waitStarted > 18000) {
-                        clearInterval(watcher);
-                        window.__ofoqFreeimageAlbumFlowRunning = false;
+                        clearInterval(watcherId);
+                        failOnce('failed', 'انتهت مهلة انتظار فتح صفحة الألبوم بعد حفظ التغييرات.');
                       }
                     }, 350);
                   });
@@ -2501,70 +2714,129 @@ class BrowserActivity : AppCompatActivity() {
       }, 360);
     }
 
-    // Entry router
-    if (isAlbumPageUrl()) {
-      sendStage('step_7_menu', '7. فتحت صفحة الألبوم؛ جاري فتح القائمة ☰...');
-      setTimeout(function() { runStep7OnAlbumPage(0); }, 550);
-      return;
-    }
-
-    var createBtn = findCreateAlbumBtn();
-    if (createBtn) {
+    function startCreateAlbumOnProfileHome(createBtn) {
+      if (isAborted()) return;
       try {
         if (window.OfoqBridge && typeof window.OfoqBridge.onFreeimageProfileDiscovered === 'function') {
           window.OfoqBridge.onFreeimageProfileDiscovered(location.href.split('#')[0]);
         }
       } catch (e) {}
+      if (hasDuplicateAlbumInDom(albumTitle)) {
+        failOnce('duplicate_album', 'الألبوم «' + albumTitle + '» موجود بالفعل في صفحتك الرئيسية. لن ننشئ ألبومًا بنفس الاسم مرتين.');
+        return;
+      }
       if (findModalRoot()) {
         runSteps2To6InModal(0);
         return;
       }
-      sendStage('step_1_create_album', '1. الضغط على «إنشاء ألبوم جديد»...');
+      sendStage('step_1_create_album', '1. تم تأكيد الصفحة الرئيسية؛ الضغط على «إنشاء ألبوم جديد»...');
       tapEl(createBtn, 'إنشاء ألبوم جديد', function() {
         runSteps2To6InModal(0);
       });
-      return;
     }
 
-    // Step 0: Find profile home URL if currently on root/upload/other Freeimage page
-    var profileUrl = findProfileUrlInDom();
-    if (profileUrl && location.href.split('#')[0] !== profileUrl) {
-      try {
-        if (window.OfoqBridge && typeof window.OfoqBridge.onFreeimageProfileDiscovered === 'function') {
-          window.OfoqBridge.onFreeimageProfileDiscovered(profileUrl);
-        }
-      } catch (e) {}
-      sendStage('step_0_navigating_profile', '0. الانتقال إلى صفحة حسابك الرئيسية على Freeimage...');
-      window.__ofoqFreeimageAlbumFlowRunning = false;
-      location.href = profileUrl;
-      return;
-    }
+    function runBackToProfileFlow(attempt) {
+      if (isAborted()) return;
+      try { window.scrollTo(0, 0); } catch (e) {}
 
-    var pageTxt = norm((document.body && document.body.innerText) || '');
-    if (/sign in|تسجيل الدخول/i.test(pageTxt) && !profileUrl) {
-      window.__ofoqFreeimageAlbumFlowRunning = false;
-      sendStage('awaiting_login', 'سجّل الدخول إلى حسابك على Freeimage أولاً ثم أعد فتح صفحتك الرئيسية.');
-      return;
-    }
+      // Step 3: Confirm profile home page with "إنشاء ألبوم جديد"
+      var homeCreateBtn = findCreateAlbumBtn();
+      if (homeCreateBtn) {
+        startCreateAlbumOnProfileHome(homeCreateBtn);
+        return;
+      }
 
-    // Retry briefly in case profile buttons finish hydrating lazily
-    setTimeout(function() {
-      var retryBtn = findCreateAlbumBtn();
-      if (retryBtn) {
-        sendStage('step_1_create_album', '1. الضغط على «إنشاء ألبوم جديد»...');
-        tapEl(retryBtn, 'إنشاء ألبوم جديد', function() {
-          runSteps2To6InModal(0);
+      // Step 2: Click "ملفي الشخصي" inside open account menu
+      var myProfileItem = findMyProfileMenuItem();
+      if (myProfileItem) {
+        try {
+          var anchor = (myProfileItem.tagName === 'A' ? myProfileItem : myProfileItem.querySelector('a[href]'));
+          if (anchor && anchor.href && window.OfoqBridge && typeof window.OfoqBridge.onFreeimageProfileDiscovered === 'function') {
+            window.OfoqBridge.onFreeimageProfileDiscovered(new URL(anchor.href, location.origin).href.split('#')[0]);
+          }
+        } catch (e) {}
+        sendStage('back_2_my_profile', 'العودة للصفحة الرئيسية (2/3): الضغط على «ملفي الشخصي»...');
+        tapEl(myProfileItem, 'ملفي الشخصي', function() {
+          // Wait briefly in case navigation happens via JS or full reload (handled by onPageFinished)
+          var waitProfile = 0;
+          trackInterval(function(id) {
+            var btnNow = findCreateAlbumBtn();
+            if (btnNow) {
+              clearInterval(id);
+              startCreateAlbumOnProfileHome(btnNow);
+              return;
+            }
+            waitProfile++;
+            if (waitProfile >= 16) {
+              clearInterval(id);
+              failOnce('failed', 'تم الضغط على «ملفي الشخصي»، لكن لم يظهر زر «إنشاء ألبوم جديد».');
+            }
+          }, 450);
         });
         return;
       }
-      window.__ofoqFreeimageAlbumFlowRunning = false;
-      var retryProfile = findProfileUrlInDom();
-      if (retryProfile && location.href.split('#')[0] !== retryProfile) {
-        location.href = retryProfile;
-      } else {
-        sendStage('failed', 'افتح صفحة حسابك الرئيسية على Freeimage للتعرف على زر إنشاء ألبوم جديد.');
+
+      // Step 1: Click top-right account icon (S)
+      var accountBtn = findAccountBadgeBtn();
+      if (accountBtn) {
+        sendStage('back_1_account_icon', 'العودة للصفحة الرئيسية (1/3): الضغط على أيقونة الحساب أعلى الصفحة...');
+        tapEl(accountBtn, 'أيقونة الحساب (S)', function() {
+          var waitMenu = 0;
+          trackInterval(function(id) {
+            var profileItem = findMyProfileMenuItem();
+            if (profileItem) {
+              clearInterval(id);
+              runBackToProfileFlow(attempt + 1);
+              return;
+            }
+            var btnNow = findCreateAlbumBtn();
+            if (btnNow) {
+              clearInterval(id);
+              startCreateAlbumOnProfileHome(btnNow);
+              return;
+            }
+            waitMenu++;
+            if (waitMenu >= 10) {
+              clearInterval(id);
+              if (attempt < 2) {
+                runBackToProfileFlow(attempt + 1);
+              } else {
+                failOnce('failed', 'تم الضغط على أيقونة الحساب، لكن لم تظهر قائمة «ملفي الشخصي».');
+              }
+            }
+          }, 320);
+        });
+        return;
       }
-    }, 1200);
+
+      var pageTxt = norm((document.body && document.body.innerText) || '');
+      if (/sign in|تسجيل الدخول/i.test(pageTxt) && !findProfileUrlInDom()) {
+        failOnce('awaiting_login', 'سجّل الدخول إلى حسابك على Freeimage أولاً ثم أعد المحاولة.');
+        return;
+      }
+
+      if (attempt < 6) {
+        trackTimer(function() { runBackToProfileFlow(attempt + 1); }, 500);
+      } else {
+        failOnce('failed', 'تعذر العثور على أيقونة الحساب أو زر «إنشاء ألبوم جديد» على Freeimage.');
+      }
+    }
+
+    // Entry router
+    if (isAlbumPageUrl() && albumSubmitted) {
+      sendStage('step_7_menu', '7. فتحت صفحة الألبوم؛ جاري فتح القائمة ☰...');
+      trackTimer(function() { runStep7OnAlbumPage(0); }, 500);
+      return;
+    }
+
+    var createBtn = findCreateAlbumBtn();
+    if (createBtn) {
+      startCreateAlbumOnProfileHome(createBtn);
+      return;
+    }
+
+    // Inside an album (/a/...) before Step 6 submit, or any non-profile page -> Back Steps 1 -> 2 -> 3
+    runBackToProfileFlow(0);
   } catch (err) {
     window.__ofoqFreeimageAlbumFlowRunning = false;
   }
@@ -2651,27 +2923,10 @@ class BrowserActivity : AppCompatActivity() {
         setupBrowserConnectivityMonitor()
 
         btnImgbbBatchCancel.setOnClickListener {
-            if (isFreeimageUploadTracking || AppSessionData.pendingFreeimageAutoUpload) {
-                webView.evaluateJavascript("window.__ofoqFreeimageMonitorStop = true;", null)
-                isFreeimageUploadTracking = false
-                if (AppSessionData.pendingFreeimageAutoUpload) {
-                    AppSessionData.resetPendingFreeimageUpload()
-                    AppSessionData.aiAutoTaskRunning = false
-                    AppSessionData.galleryAiAutoActive = false
-                    AppSessionData.browserAiAutoActive = AppSettingsStore.isAiAutoCleanEnabled(this)
-                    refreshAiAutoUi()
-                }
-                llImgbbBatchProgress.visibility = View.GONE
-                Toast.makeText(this, "تم إيقاف مراقبة Freeimage وأتمتة AI Auto. حالة الرفع على الموقع لم تتغير.", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            webView.evaluateJavascript(
-                "window.__ofoqImgbbUploadRunning = false; window.__ofoqImgbbAlbumRunning = false; if (window.__ofoqImgbbUploadTimer) clearInterval(window.__ofoqImgbbUploadTimer);",
-                null
+            stopAllAiAutoAndSmartBrainAutomations(
+                disableAllModes = true,
+                reasonMessage = "تم إيقاف AI Auto والشريط العلوي وأتمتة المتصفح بالكامل."
             )
-            AppSessionData.resetPendingImgbbAutomation()
-            llImgbbBatchProgress.visibility = View.GONE
-            Toast.makeText(this, "تم إيقاف أتمتة الرفع وإنشاء الألبوم", Toast.LENGTH_SHORT).show()
         }
         if (AppSessionData.pendingImgbbBatchTotal > 0 &&
             (AppSessionData.pendingImgbbBatchUris.isNotEmpty() || AppSessionData.pendingImgbbUploadStarted)
@@ -3588,42 +3843,85 @@ class BrowserActivity : AppCompatActivity() {
         }, 3400L)
     }
 
-    private fun toggleAiAutoClean() {
-        val next = !AppSettingsStore.isAiAutoCleanEnabled(this)
-        AppSettingsStore.setAiAutoCleanEnabled(this, next)
-        if (!next) {
-            aiLastFoundOnPage = 0
-            aiTimerPhase = "idle"
-            aiTimerTotalMs = 0
-            aiPollHandler.removeCallbacks(aiCountdownRunnable)
-            updateAiCountdownUi("idle", 0, 0)
-            hideBrowserAiCursor()
+    private fun stopAllAiAutoAndSmartBrainAutomations(
+        disableAllModes: Boolean = true,
+        reasonMessage: String? = null,
+        keepTopBarError: Boolean = false
+    ) {
+        if (disableAllModes) {
+            AppSettingsStore.setAiAutoFolderEnabled(this, false)
+            AppSettingsStore.setAiAutoImgbbEnabled(this, false)
+            AppSettingsStore.setAiAutoCleanEnabled(this, false)
         }
-        refreshAiAutoUi()
-        if (next) {
-            val fullChain = AppSettingsStore.isAiAutoFolderEnabled(this) &&
-                AppSettingsStore.isAiAutoImgbbEnabled(this)
-            Toast.makeText(
-                this,
-                if (fullChain) {
-                    "تم تفعيل السلسلة الكاملة المرتبطة (تنظيف + مجلد + ألبوم ImgBB + وسوم إنجليزية)"
-                } else {
-                    "تم تفعيل التلقائي AI للعثور على الصور المحذوفة وإزالة زر القلب بهدوء"
-                },
-                Toast.LENGTH_SHORT
-            ).show()
-            runAiAutoBookmarkCleanerOnPage()
-            scheduleAiAutoPollIfNeeded()
-        } else {
-            aiPollHandler.removeCallbacks(aiPollRunnable)
-            cancelPendingAiCleanerAfterLoad()
-            hideBrowserAiCursor()
+        cancelPendingPixivAutoStart()
+        lastAutoFolderUrl = ""
+        aiLastFoundOnPage = 0
+        aiTimerPhase = "idle"
+        aiTimerTotalMs = 0
+        aiPollHandler.removeCallbacks(aiPollRunnable)
+        aiPollHandler.removeCallbacks(aiCountdownRunnable)
+        cancelPendingAiCleanerAfterLoad()
+        if (::tvAiTimerBadge.isInitialized && ::pbAiTimer.isInitialized) {
+            updateAiCountdownUi("idle", 0, 0)
+        }
+        isFreeimageUploadTracking = false
+        hostRecoveryAttempts = 0
+        lastHostRecoveryBatchKey = ""
+        AppSessionData.resetPendingFreeimageUpload()
+        AppSessionData.resetPendingImgbbAutomation()
+        AppSessionData.resetPendingAiAutoImgBBFlow()
+        AppSessionData.aiAutoTaskRunning = false
+        AppSessionData.galleryAiAutoActive = false
+        AppSessionData.browserAiAutoActive =
+            !disableAllModes && AppSettingsStore.isAiAutoCleanEnabled(this)
+        hideBrowserAiCursor()
+        if (!keepTopBarError && ::llImgbbBatchProgress.isInitialized) {
+            llImgbbBatchProgress.visibility = View.GONE
+        }
+        if (::webView.isInitialized) {
             webView.evaluateJavascript(
-                "window.__ofoqAiAutoEnabled = false; window.__ofoqAiRunning = false; window.__ofoqAiAwaitingPageLoad = false; if (window.__ofoqAiTimer) { clearTimeout(window.__ofoqAiTimer); window.__ofoqAiTimer = null; } if (window.__ofoqAiPageTimer) { clearTimeout(window.__ofoqAiPageTimer); window.__ofoqAiPageTimer = null; }",
+                "window.__ofoqAiAutoEnabled = false; window.__ofoqAiRunning = false; window.__ofoqAiAwaitingPageLoad = false; " +
+                    "window.__ofoqFreeimageAlbumFlowRunning = false; window.__ofoqFreeimageAlbumAborted = true; window.__ofoqFreeimageMonitorStop = true; " +
+                    "window.__ofoqImgbbUploadRunning = false; window.__ofoqImgbbAlbumRunning = false; " +
+                    "if (window.__ofoqFreeimageAlbumTimers && Array.isArray(window.__ofoqFreeimageAlbumTimers)) { " +
+                    "window.__ofoqFreeimageAlbumTimers.forEach(function(id){ try { clearTimeout(id); clearInterval(id); } catch(e){} }); " +
+                    "window.__ofoqFreeimageAlbumTimers = []; } " +
+                    "if (window.__ofoqAiTimer) { clearTimeout(window.__ofoqAiTimer); window.__ofoqAiTimer = null; } " +
+                    "if (window.__ofoqAiPageTimer) { clearTimeout(window.__ofoqAiPageTimer); window.__ofoqAiPageTimer = null; } " +
+                    "if (window.__ofoqImgbbUploadTimer) { clearInterval(window.__ofoqImgbbUploadTimer); window.__ofoqImgbbUploadTimer = null; }",
                 null
             )
-            Toast.makeText(this, "تم إيقاف التشغيل التلقائي AI", Toast.LENGTH_SHORT).show()
         }
+        refreshAiAutoUi()
+        if (!reasonMessage.isNullOrBlank()) {
+            Toast.makeText(this, reasonMessage, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun toggleAiAutoClean() {
+        val next = !AppSettingsStore.isAiAutoCleanEnabled(this)
+        if (!next) {
+            stopAllAiAutoAndSmartBrainAutomations(
+                disableAllModes = true,
+                reasonMessage = "تم إيقاف التشغيل التلقائي AI والشريط العلوي بالكامل"
+            )
+            return
+        }
+        AppSettingsStore.setAiAutoCleanEnabled(this, true)
+        refreshAiAutoUi()
+        val fullChain = AppSettingsStore.isAiAutoFolderEnabled(this) &&
+            AppSettingsStore.isAiAutoImgbbEnabled(this)
+        Toast.makeText(
+            this,
+            if (fullChain) {
+                "تم تفعيل السلسلة الكاملة المرتبطة (تنظيف + مجلد + ألبوم ImgBB + وسوم إنجليزية)"
+            } else {
+                "تم تفعيل التلقائي AI للعثور على الصور المحذوفة وإزالة زر القلب بهدوء"
+            },
+            Toast.LENGTH_SHORT
+        ).show()
+        runAiAutoBookmarkCleanerOnPage()
+        scheduleAiAutoPollIfNeeded()
     }
 
     private fun updateAiPageDirection(dir: String) {
@@ -3754,14 +4052,20 @@ class BrowserActivity : AppCompatActivity() {
             btnModeClean.setTextColor(if (!isFolderMode) Color.WHITE else Color.parseColor("#D4D4D8"))
 
             val autoFolderOn = AppSettingsStore.isAiAutoFolderEnabled(this)
-            tvFolderStatus.text = if (autoFolderOn) "مفعّل" else "متوقف"
-            tvFolderStatus.setTextColor(if (autoFolderOn) Color.parseColor("#6EE7B7") else Color.parseColor("#94A3B8"))
-            btnAutoFolderToggle.text = if (autoFolderOn) {
+            val anyFolderOrBrainActive = autoFolderOn ||
+                AppSessionData.aiAutoTaskRunning ||
+                AppSessionData.pendingFreeimageAutoUpload ||
+                isFreeimageUploadTracking ||
+                AppSessionData.pendingImgbbUploadStarted ||
+                AppSessionData.pendingAiAutoCreateImgBBAlbum
+            tvFolderStatus.text = if (anyFolderOrBrainActive) "مفعّل" else "متوقف"
+            tvFolderStatus.setTextColor(if (anyFolderOrBrainActive) Color.parseColor("#6EE7B7") else Color.parseColor("#94A3B8"))
+            btnAutoFolderToggle.text = if (anyFolderOrBrainActive) {
                 "إيقاف الأتمتة الشاملة AI"
             } else {
                 "تفعيل الأتمتة الشاملة AI"
             }
-            btnAutoFolderToggle.setBackgroundResource(if (autoFolderOn) R.drawable.bg_danger_chip else R.drawable.bg_ai_cta_emerald)
+            btnAutoFolderToggle.setBackgroundResource(if (anyFolderOrBrainActive) R.drawable.bg_danger_chip else R.drawable.bg_ai_cta_emerald)
             btnAutoFolderToggle.setTextColor(Color.WHITE)
 
             val autoImgbbOn = AppSettingsStore.isAiAutoImgbbEnabled(this)
@@ -3774,13 +4078,14 @@ class BrowserActivity : AppCompatActivity() {
             btnAutoImgbbToggle.setTextColor(if (autoImgbbOn) Color.WHITE else Color.parseColor("#93C5FD"))
 
             val enabled = AppSettingsStore.isAiAutoCleanEnabled(this)
+            val anyCleanOrBrainActive = enabled || anyFolderOrBrainActive
             val dir = AppSettingsStore.getAiPageDirection(this)
             val delMs = AppSettingsStore.getAiDeleteDelayMs(this)
             val pageMs = AppSettingsStore.getAiPageDelayMs(this)
-            tvStatus.text = if (enabled) "مفعّل" else "متوقف"
-            tvStatus.setTextColor(if (enabled) Color.parseColor("#6EE7B7") else Color.parseColor("#D4D4D8"))
-            btnToggle.text = if (enabled) "إيقاف التلقائي AI" else "تفعيل التلقائي AI"
-            btnToggle.setBackgroundResource(if (enabled) R.drawable.bg_danger_chip else R.drawable.bg_active_chip)
+            tvStatus.text = if (anyCleanOrBrainActive) "مفعّل" else "متوقف"
+            tvStatus.setTextColor(if (anyCleanOrBrainActive) Color.parseColor("#6EE7B7") else Color.parseColor("#D4D4D8"))
+            btnToggle.text = if (anyCleanOrBrainActive) "إيقاف التلقائي AI" else "تفعيل التلقائي AI"
+            btnToggle.setBackgroundResource(if (anyCleanOrBrainActive) R.drawable.bg_danger_chip else R.drawable.bg_active_chip)
 
             tvDeleteSpeedVal.text = "${AppSettingsStore.speedLabelArMs(delMs)} · ${AppSettingsStore.formatSecondsAr(delMs)}"
             seekDeleteSpeed.progress = ((delMs - 400) / 100).coerceIn(0, 46)
@@ -3819,17 +4124,18 @@ class BrowserActivity : AppCompatActivity() {
             extractPixivPostMetadataAndOpenFolder(autoSubmit = false)
         }
         btnAutoFolderToggle.setOnClickListener {
-            val next = !AppSettingsStore.isAiAutoFolderEnabled(this)
-            AppSettingsStore.setAiAutoFolderEnabled(this, next)
-            AppSettingsStore.setAiAutoImgbbEnabled(this, next)
+            val currentlyActive = AppSettingsStore.isAiAutoFolderEnabled(this) ||
+                AppSessionData.aiAutoTaskRunning ||
+                AppSessionData.pendingFreeimageAutoUpload ||
+                isFreeimageUploadTracking ||
+                AppSessionData.pendingImgbbUploadStarted ||
+                AppSessionData.pendingAiAutoCreateImgBBAlbum
+            val next = !currentlyActive
             if (next) {
+                AppSettingsStore.setAiAutoFolderEnabled(this, true)
+                AppSettingsStore.setAiAutoImgbbEnabled(this, true)
                 AppSettingsStore.setAiAutoMode(this, "create_folder")
-            } else {
-                cancelPendingPixivAutoStart()
-                lastAutoFolderUrl = ""
-            }
-            refreshAiAutoUi()
-            if (next) {
+                refreshAiAutoUi()
                 dialog.dismiss()
                 showBrowserStatusNotice(
                     "تم إغلاق نافذة AI Auto — ننتظر اكتمال تحميل الصفحة..."
@@ -3850,8 +4156,11 @@ class BrowserActivity : AppCompatActivity() {
                     ).show()
                 }
             } else {
+                stopAllAiAutoAndSmartBrainAutomations(
+                    disableAllModes = true,
+                    reasonMessage = "تم إيقاف AI Auto والشريط العلوي بالكامل"
+                )
                 refreshPopup()
-                Toast.makeText(this, "تم إيقاف AI Auto", Toast.LENGTH_SHORT).show()
             }
         }
         btnAutoImgbbToggle.setOnClickListener {
@@ -3883,7 +4192,18 @@ class BrowserActivity : AppCompatActivity() {
         }
 
         btnToggle.setOnClickListener {
-            toggleAiAutoClean()
+            if (AppSettingsStore.isAiAutoCleanEnabled(this) ||
+                AppSettingsStore.isAiAutoFolderEnabled(this) ||
+                AppSessionData.aiAutoTaskRunning ||
+                AppSessionData.pendingFreeimageAutoUpload
+            ) {
+                stopAllAiAutoAndSmartBrainAutomations(
+                    disableAllModes = true,
+                    reasonMessage = "تم إيقاف التشغيل التلقائي AI والشريط العلوي بالكامل"
+                )
+            } else {
+                toggleAiAutoClean()
+            }
             refreshPopup()
         }
         seekDeleteSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -5721,7 +6041,7 @@ class BrowserActivity : AppCompatActivity() {
         val delMs = AppSettingsStore.getAiDeleteDelayMs(this)
         tvAiSpeedQuick.text = AppSettingsStore.formatSecondsAr(delMs)
 
-        val browserActive = enabled || AppSessionData.aiAutoTaskRunning
+        val browserActive = enabled || autoFolderOn || AppSessionData.aiAutoTaskRunning
         AppSessionData.browserAiAutoActive = browserActive
 
         if (::btnAiAutoToggle.isInitialized) {
