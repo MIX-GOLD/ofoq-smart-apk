@@ -289,6 +289,36 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/rowMenuKeyboardTyping"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="الكتابة بالكيبورد"
+            android:src="@drawable/ic_pencil_cyan" />
+
+        <TextView
+            android:id="@+id/tvMenuKeyboardTyping"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="start|center_vertical"
+            android:text="الكتابة بالكيبورد: مقفول (بدون كيبورد)"
+            android:textColor="#D4D4D8"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/rowMenuAiTags"
         android:layout_width="match_parent"
         android:layout_height="46dp"

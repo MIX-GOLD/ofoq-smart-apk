@@ -70,8 +70,32 @@ class KeyboardSetupActivity : AppCompatActivity() {
             14, Color.LTGRAY, false
         ).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(4), 0, dp(4), dp(20))
+            setPadding(dp(4), 0, dp(4), dp(14))
         })
+
+        val kbModeEnabled = AppSettingsStore.isKeyboardTypingEnabled(this)
+        addStepCard(
+            number = "0",
+            title = "وضع الكتابة بالكيبورد (قفل / تفعيل)",
+            description = if (kbModeEnabled) {
+                "الوضع الحالي: مفعّل — سيستخدم التطبيق لوحة المفاتيح وخدمة النقر عند كتابة الأسماء."
+            } else {
+                "الوضع الحالي: مقفول (بدون كيبورد) — يتم إدخال الأسماء مباشرة بدون إظهار لوحة المفاتيح أو تشغيل خدمة النقر."
+            },
+            status = if (kbModeEnabled) "مفعّل: الكتابة بالكيبورد" else "مقفول: كتابة بدون كيبورد",
+            complete = kbModeEnabled,
+            enabled = true,
+            buttonLabel = if (kbModeEnabled) "قفل الكتابة (بدون كيبورد)" else "تفعيل الكتابة بالكيبورد"
+        ) {
+            val next = !AppSettingsStore.isKeyboardTypingEnabled(this)
+            AppSettingsStore.setKeyboardTypingEnabled(this, next)
+            Toast.makeText(
+                this,
+                if (next) "تم تفعيل الكتابة بالكيبورد" else "تم قفل الكتابة بالكيبورد (بدون كيبورد)",
+                Toast.LENGTH_SHORT
+            ).show()
+            refreshSteps()
+        }
 
         addStepCard(
             number = "1",

@@ -250,6 +250,7 @@ object AppSettingsStore {
     private const val KEY_IMGBB_PROFILE_URL = "imgbb_profile_url"
     private const val KEY_FREEIMAGE_PROFILE_URL = "freeimage_profile_url"
     private const val KEY_AI_TAGS_API_URL = "ai_tags_api_url"
+    private const val KEY_KEYBOARD_TYPING_ENABLED = "keyboard_typing_enabled"
     private const val KEY_GAL_HIDE_ADS = "gallery_hide_ads"
     private const val KEY_GAL_DEDUPE = "gallery_remove_duplicates"
     private const val KEY_GAL_DEDUPE_MODE = "gallery_duplicate_quality"
@@ -524,6 +525,15 @@ object AppSettingsStore {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_AI_TAGS_API_URL, "") ?: ""
         return raw.trim().trimEnd('/')
+    }
+
+    fun isKeyboardTypingEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_KEYBOARD_TYPING_ENABLED, false)
+
+    fun setKeyboardTypingEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_KEYBOARD_TYPING_ENABLED, enabled).apply()
     }
 
     data class GalleryPrefs(
@@ -1934,6 +1944,27 @@ object ImageNetworkHelper {
     ): Boolean {
         if (uris.isEmpty() || uris.distinct().size != uris.size) return false
         return uris.all { uri -> isUriStoredInDownloadsFolder(context, uri, subFolder) }
+    }
+
+    fun ensureDownloadsFolderReady(
+        context: Context,
+        subFolder: String
+    ): Boolean {
+        val cleanFolder = sanitizeDownloadFolder(subFolder)
+        if (cleanFolder.isBlank()) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            true
+        } else {
+            try {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    cleanFolder
+                )
+                (dir.exists() || dir.mkdirs()) && dir.isDirectory
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     fun buildReferer(imageUrl: String, pageUrl: String): String {

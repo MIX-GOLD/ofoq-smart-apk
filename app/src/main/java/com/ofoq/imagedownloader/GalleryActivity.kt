@@ -187,7 +187,7 @@ class GalleryActivity : AppCompatActivity() {
     private var keyboardServiceStartRetries = 0
     private var pendingSdCardTargets: List<String> = emptyList()
     private var incognitoSaveEnabled = false
-    private var lastSelectedSaveTarget = "WebImage"
+    private var lastSelectedSaveTarget = "NewFolder"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1944,6 +1944,30 @@ class GalleryActivity : AppCompatActivity() {
             popup.dismiss()
             findViewById<Button>(R.id.btnDownloadZip).performClick()
         }
+        val rowMenuKeyboardTyping = content.findViewById<View>(R.id.rowMenuKeyboardTyping)
+        val tvMenuKeyboardTyping = content.findViewById<TextView>(R.id.tvMenuKeyboardTyping)
+        fun refreshMenuKeyboardLabel() {
+            val kbOn = AppSettingsStore.isKeyboardTypingEnabled(this)
+            tvMenuKeyboardTyping?.text = if (kbOn) {
+                "الكتابة بالكيبورد: مفعّل"
+            } else {
+                "الكتابة بالكيبورد: مقفول (بدون كيبورد)"
+            }
+            tvMenuKeyboardTyping?.setTextColor(
+                Color.parseColor(if (kbOn) "#6EE7B7" else "#D4D4D8")
+            )
+        }
+        refreshMenuKeyboardLabel()
+        rowMenuKeyboardTyping?.setOnClickListener {
+            val next = !AppSettingsStore.isKeyboardTypingEnabled(this)
+            AppSettingsStore.setKeyboardTypingEnabled(this, next)
+            refreshMenuKeyboardLabel()
+            showGalleryNotice(
+                if (next) "تم تفعيل الكتابة بالكيبورد" else "تم قفل الكتابة بالكيبورد (بدون كيبورد)",
+                2200L
+            )
+        }
+
         val rowMenuAiTags = content.findViewById<View>(R.id.rowMenuAiTags)
         rowMenuAiTags.visibility = if (btnAiTags.visibility == View.VISIBLE) View.VISIBLE else View.GONE
         rowMenuAiTags.setOnClickListener {
@@ -2592,7 +2616,9 @@ class GalleryActivity : AppCompatActivity() {
             }
             tvLivePreview.text = "${fmt(0)}\n${fmt(1)}\n⋮\n${fmt(2)}"
         }
-        val accEnabledForAuto = !autoTypedPrefix.isNullOrBlank() &&
+        var keyboardTypingEnabled = AppSettingsStore.isKeyboardTypingEnabled(this)
+        val accEnabledForAuto = keyboardTypingEnabled &&
+            !autoTypedPrefix.isNullOrBlank() &&
             KeyboardTapAccessibilityService.isEnabled(this)
         var autoConfirmTask: Runnable? = null
 
@@ -2604,6 +2630,45 @@ class GalleryActivity : AppCompatActivity() {
             background = roundedBackground("#10232D", 10, "#24566A", 1)
             visibility = View.GONE
         }
+
+        val tvKeyboardModeStatus = TextView(this).apply {
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            textDirection = View.TEXT_DIRECTION_RTL
+        }
+        val btnKeyboardLockToggle = TextView(this).apply {
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val keyboardToggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = roundedBackground("#141822", 12, "#2E3548", 1)
+            addView(tvKeyboardModeStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            })
+            addView(btnKeyboardLockToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        fun refreshKeyboardLockUi() {
+            keyboardTypingEnabled = AppSettingsStore.isKeyboardTypingEnabled(this)
+            if (keyboardTypingEnabled) {
+                tvKeyboardModeStatus.text = "الكتابة بالكيبورد: مفعّل"
+                tvKeyboardModeStatus.setTextColor(Color.parseColor("#6EE7B7"))
+                btnKeyboardLockToggle.text = "قفل (بدون كيبورد)"
+                btnKeyboardLockToggle.setTextColor(Color.parseColor("#FCA5A5"))
+                btnKeyboardLockToggle.background = roundedBackground("#33EF4444", 10, "#66F87171", 1)
+            } else {
+                tvKeyboardModeStatus.text = "الكتابة بالكيبورد: مقفول (بدون كيبورد)"
+                tvKeyboardModeStatus.setTextColor(Color.parseColor("#D4D4D8"))
+                btnKeyboardLockToggle.text = "تفعيل بالكيبورد"
+                btnKeyboardLockToggle.setTextColor(Color.parseColor("#BAE6FD"))
+                btnKeyboardLockToggle.background = roundedBackground("#260EA5E9", 10, "#4D38BDF8", 1)
+            }
+        }
+        refreshKeyboardLockUi()
 
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -2621,6 +2686,9 @@ class GalleryActivity : AppCompatActivity() {
         layout.addView(tvTitle)
         layout.addView(topInputRow)
         layout.addView(autoFillRow)
+        layout.addView(keyboardToggleRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
         layout.addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(10) })
         layout.addView(tvLivePreview, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2633,9 +2701,9 @@ class GalleryActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(8) })
 
-        if (!autoTypedPrefix.isNullOrBlank()) {
-            layout.addView(TextView(this).apply {
-                text = if (accEnabledForAuto) {
+        val btnAccessibilityTap = if (!autoTypedPrefix.isNullOrBlank()) {
+            TextView(this).apply {
+                text = if (KeyboardTapAccessibilityService.isEnabled(this@GalleryActivity)) {
                     "إعادة النقر على مفاتيح الكيبورد"
                 } else {
                     "تفعيل نقر الكيبورد الفعلي (اختياري)"
@@ -2646,9 +2714,14 @@ class GalleryActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor("#BAE6FD"))
                 setPadding(dp(12), dp(9), dp(12), dp(9))
                 background = roundedBackground("#260EA5E9", 12, "#4D38BDF8", 1)
+                visibility = if (keyboardTypingEnabled) View.VISIBLE else View.GONE
                 setOnClickListener {
                     autoConfirmTask?.let { t -> autoDownloadHandler.removeCallbacks(t) }
                     autoConfirmTask = null
+                    if (!AppSettingsStore.isKeyboardTypingEnabled(this@GalleryActivity)) {
+                        AppSettingsStore.setKeyboardTypingEnabled(this@GalleryActivity, true)
+                        refreshKeyboardLockUi()
+                    }
                     if (KeyboardTapAccessibilityService.isEnabled(this@GalleryActivity)) {
                         etPrefix.text.clear()
                         pendingAutoKeyboardText = autoTypedPrefix
@@ -2657,6 +2730,7 @@ class GalleryActivity : AppCompatActivity() {
                         keyboardServiceStartRetries = 0
                         tryStartPendingKeyboardTyping()
                     } else {
+                        tvInlineAutoStatus.visibility = View.VISIBLE
                         tvInlineAutoStatus.text = "افتح إعدادات إمكانية الوصول لتفعيل Ofoq Keyboard Tapper عند الرغبة."
                         try {
                             startActivity(Intent(this@GalleryActivity, KeyboardSetupActivity::class.java))
@@ -2665,7 +2739,10 @@ class GalleryActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+        } else null
+        if (btnAccessibilityTap != null) {
+            layout.addView(btnAccessibilityTap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
         var editorSaved = false
@@ -2684,6 +2761,50 @@ class GalleryActivity : AppCompatActivity() {
             }
             .setNegativeButton("إلغاء", null)
             .create()
+
+        btnKeyboardLockToggle.setOnClickListener {
+            autoConfirmTask?.let { t -> autoDownloadHandler.removeCallbacks(t) }
+            autoConfirmTask = null
+            val nextEnabled = !AppSettingsStore.isKeyboardTypingEnabled(this@GalleryActivity)
+            AppSettingsStore.setKeyboardTypingEnabled(this@GalleryActivity, nextEnabled)
+            refreshKeyboardLockUi()
+            btnAccessibilityTap?.visibility = if (nextEnabled && !autoTypedPrefix.isNullOrBlank()) View.VISIBLE else View.GONE
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            if (nextEnabled) {
+                editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                etPrefix.requestFocus()
+                etPrefix.postDelayed({
+                    imm?.showSoftInput(etPrefix, InputMethodManager.SHOW_IMPLICIT)
+                }, 180L)
+                if (!autoTypedPrefix.isNullOrBlank() && KeyboardTapAccessibilityService.isEnabled(this@GalleryActivity)) {
+                    etPrefix.text.clear()
+                    pendingAutoKeyboardText = autoTypedPrefix
+                    autoKeyboardTypingStarted = false
+                    accessibilityPromptShown = false
+                    keyboardServiceStartRetries = 0
+                    tvInlineAutoStatus.visibility = View.VISIBLE
+                    tvInlineAutoStatus.text = "تم تفعيل الكتابة بالكيبورد — جاري الكتابة على لوحة المفاتيح..."
+                    autoDownloadHandler.postDelayed({ tryStartPendingKeyboardTyping() }, 500L)
+                } else {
+                    tvInlineAutoStatus.visibility = View.VISIBLE
+                    tvInlineAutoStatus.text = "تم تفعيل الكتابة بالكيبورد."
+                }
+            } else {
+                pendingAutoKeyboardText = ""
+                autoKeyboardTypingStarted = false
+                KeyboardTapAccessibilityService.cancelTyping()
+                imm?.hideSoftInputFromWindow(etPrefix.windowToken, 0)
+                etPrefix.clearFocus()
+                editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+                if (!autoTypedPrefix.isNullOrBlank() && etPrefix.text.isNullOrBlank()) {
+                    val prepared = autoTypedPrefix.replace(Regex("\\s+"), " ").trim().take(36)
+                    etPrefix.setText(prepared)
+                    etPrefix.setSelection(etPrefix.text.length)
+                }
+                tvInlineAutoStatus.visibility = View.VISIBLE
+                tvInlineAutoStatus.text = "الكتابة بالكيبورد مقفولة — تم التحويل للإدخال المباشر بدون كيبورد."
+            }
+        }
 
         val cancelAutoConfirmOnUserEdit = View.OnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_DOWN) {
@@ -2705,7 +2826,7 @@ class GalleryActivity : AppCompatActivity() {
             applyDarkDialogButtonContrast(editor)
 
             if (!autoTypedPrefix.isNullOrBlank()) {
-                if (accEnabledForAuto) {
+                if (keyboardTypingEnabled && accEnabledForAuto) {
                     editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
                     etPrefix.requestFocus()
                     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -2721,12 +2842,27 @@ class GalleryActivity : AppCompatActivity() {
                         tryStartPendingKeyboardTyping()
                     }, 900L)
                 } else {
+                    if (!keyboardTypingEnabled) {
+                        editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+                        etPrefix.clearFocus()
+                    } else {
+                        editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                        etPrefix.requestFocus()
+                        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        etPrefix.postDelayed({
+                            imm?.showSoftInput(etPrefix, InputMethodManager.SHOW_IMPLICIT)
+                        }, 240L)
+                    }
                     val preparedPrefix = autoTypedPrefix.replace(Regex("\\s+"), " ").trim().take(36)
                     etPrefix.setText(preparedPrefix)
                     etPrefix.setSelection(etPrefix.text.length)
                     tvInlineAutoStatus.visibility = View.VISIBLE
                     if (autoSelectAndOpenOptionsStarted) {
-                        tvInlineAutoStatus.text = "تم إدخال الاسم المقترح تلقائياً — جاري الاعتماد والمتابعة..."
+                        tvInlineAutoStatus.text = if (keyboardTypingEnabled) {
+                            "الكتابة بالكيبورد مفعّلة — تم إدخال الاسم وجاري الاعتماد..."
+                        } else {
+                            "وضع بدون كيبورد: تم إدخال الاسم مباشرة تلقائياً — جاري المتابعة..."
+                        }
                         val task = Runnable {
                             if (!isFinishing && !isDestroyed && editor.isShowing && !editorSaved) {
                                 editor.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick()
@@ -2738,7 +2874,7 @@ class GalleryActivity : AppCompatActivity() {
                         tvInlineAutoStatus.text = "تم إدخال الاسم المقترح تلقائياً. يمكنك تعديله أو الحفظ مباشرة."
                     }
                 }
-            } else {
+            } else if (keyboardTypingEnabled) {
                 editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
                 etPrefix.requestFocus()
                 etPrefix.setSelection(etPrefix.text.length)
@@ -2746,6 +2882,9 @@ class GalleryActivity : AppCompatActivity() {
                 etPrefix.postDelayed({
                     imm?.showSoftInput(etPrefix, InputMethodManager.SHOW_IMPLICIT)
                 }, 260L)
+            } else {
+                editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+                etPrefix.clearFocus()
             }
         }
         editor.setOnDismissListener {
@@ -2768,6 +2907,12 @@ class GalleryActivity : AppCompatActivity() {
         val titleToType = pendingAutoKeyboardText
         val editor = activeAutoNameEditor
         if (titleToType.isBlank() || editor == null || !editor.isShowing || autoKeyboardTypingStarted) return
+
+        if (!AppSettingsStore.isKeyboardTypingEnabled(this)) {
+            pendingAutoKeyboardText = ""
+            autoKeyboardTypingStarted = false
+            return
+        }
 
         if (!KeyboardTapAccessibilityService.isEnabled(this)) {
             val fallbackPrefix = titleToType.replace(Regex("\\s+"), " ").trim().take(36)
@@ -2908,34 +3053,6 @@ class GalleryActivity : AppCompatActivity() {
             }
         })
         dialog.show()
-    }
-
-    private fun savePixivTagsSidecar(
-        subFolder: String,
-        allowEmptyTags: Boolean = false
-    ): Boolean {
-        val resolvedTitle = aiSuggestedPixivTitle.ifBlank { pageTitle }.ifBlank { "Pixiv_Collection" }
-        if (!allowEmptyTags && (aiSuggestedPixivTags.isEmpty() || resolvedTitle.isBlank())) return false
-        val content = buildString {
-            appendLine("Title: $resolvedTitle")
-            if (AppSessionData.pendingPixivAuthor.isNotBlank()) {
-                appendLine("Author: ${AppSessionData.pendingPixivAuthor}")
-            }
-            if (pageUrl.isNotBlank()) appendLine("Source: $pageUrl")
-            appendLine("Images: ${humanAutoSelectionTargets.size}")
-            appendLine()
-            appendLine("AI / Pixiv tags:")
-            appendLine(aiSuggestedPixivTags.joinToString(" ") { "#$it" })
-        }
-        val name = aiAutoTagsFileName.ifBlank {
-            PixivFoldersStore.toSafeDirName(resolvedTitle).take(48) + "_tags.txt"
-        }
-        return ImageNetworkHelper.saveTextFileToDownloads(
-            context = this,
-            fileName = name,
-            textContent = content,
-            subFolder = subFolder
-        )
     }
 
     private fun showTemplateEditorDialog(onSaved: () -> Unit) {
@@ -3083,7 +3200,7 @@ class GalleryActivity : AppCompatActivity() {
 
         val helpBox = TextView(this).apply {
             textDirection = View.TEXT_DIRECTION_RTL
-            text = "اختر وجهة الحفظ ثم اضغط «تنزيل وحفظ الصور». مجلد \u202AWebImage\u202C مستقل داخل \u202ADownloads\u202C، و«\u202ADownload\u202C» يحفظ مباشرة في جذر التنزيلات، و«بطاقة \u202ASD\u202C» تفتح منتقي المجلدات الرسمي."
+            text = "اختر وجهة الحفظ ثم اضغط «تنزيل وحفظ الصور». خيار «مجلد جديد» ينشئ مجلدًا مباشرًا داخل \u202ADownloads\u202C بدون تنزيل ملف وسوم، ومجلد \u202AWebImage\u202C مستقل داخل \u202ADownloads\u202C، و«\u202ADownload\u202C» يحفظ مباشرة في جذر التنزيلات، و«بطاقة \u202ASD\u202C» تفتح منتقي المجلدات الرسمي."
             setTextColor(Color.parseColor("#D4D4D8"))
             textSize = 11.5f
             setLineSpacing(dp(2).toFloat(), 1.15f)
@@ -3220,8 +3337,7 @@ class GalleryActivity : AppCompatActivity() {
             newFolderBox.visibility = if (activeTargetId == "NewFolder") View.VISIBLE else View.GONE
         }
 
-        // Exact Web order (RTL row by row):
-        // Row 1: WebImage (pinned), بطاقة SD, مجلد جديد
+        // Default first card: مجلد جديد (pinned), بطاقة SD, WebImage
         // Row 2: Download (pinned), ملف ZIP, ImgBB سحابي
         // Row 3: OfoqImages, مشاركة
         data class SaveOptionSpec(
@@ -3232,9 +3348,9 @@ class GalleryActivity : AppCompatActivity() {
             val iconTint: String? = null
         )
         val optionSpecs = listOf(
-            SaveOptionSpec("WebImage", "WebImage", R.drawable.ic_folder_open, pinned = true),
+            SaveOptionSpec("NewFolder", "مجلد جديد", R.drawable.ic_folder_plus, pinned = true),
             SaveOptionSpec("SDCard", "بطاقة SD", R.drawable.ic_sd_card),
-            SaveOptionSpec("NewFolder", "مجلد جديد", R.drawable.ic_folder_plus),
+            SaveOptionSpec("WebImage", "WebImage", R.drawable.ic_folder_open),
             SaveOptionSpec("Download", "Download", R.drawable.ic_download, pinned = true),
             SaveOptionSpec("ZipArchive", "ملف ZIP", R.drawable.ic_file_archive),
             SaveOptionSpec("ImgBB", "ImgBB سحابي", R.drawable.ic_upload_cloud, iconTint = "#38BDF8"),
@@ -3392,12 +3508,7 @@ class GalleryActivity : AppCompatActivity() {
                         .trim('.')
                         .take(48)
                         .ifBlank { if (useAiAutoFolderName) buildWebImageBatchFolderName(targets) else "MyCollection" }
-                    val destFolder = if (useAiAutoFolderName) {
-                        "${ImageNetworkHelper.WEB_IMAGE_FOLDER}/$safeBatchName"
-                    } else {
-                        safeBatchName
-                    }
-                    runSaveToDevice(targets, destFolder)
+                    runSaveToDevice(targets, safeBatchName)
                 }
                 "Download" -> {
                     if (isGalleryAiAutoFlowActive()) stopGalleryAiAutoFlow()
@@ -3443,6 +3554,9 @@ class GalleryActivity : AppCompatActivity() {
                 setGravity(Gravity.BOTTOM)
                 addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 setDimAmount(0.65f)
+                if (!AppSettingsStore.isKeyboardTypingEnabled(this@GalleryActivity)) {
+                    setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+                }
             }
             if (autoChooseNewFolder) {
                 btnExecute.postDelayed({
@@ -3562,7 +3676,7 @@ class GalleryActivity : AppCompatActivity() {
             .setTitle("مجلد جديد")
             .setMessage(
                 if (autoCreateWebImage) {
-                    "سيتم إنشاء مجلد جديد لهذه المجموعة فقط داخل Downloads/WebImage. الصور وملف الوسوم لهذه الدفعة سيبقون معًا، وكل دفعة لاحقة ستحصل على مجلد منفصل."
+                    "سيتم إنشاء مجلد جديد لهذه المجموعة مباشرة داخل Downloads بدون تنزيل ملف وسوم."
                 } else {
                     "أدخل اسم المجلد الذي تريد إنشاءه داخل Downloads."
                 }
@@ -3571,14 +3685,13 @@ class GalleryActivity : AppCompatActivity() {
             .setPositiveButton("إنشاء وحفظ") { _, _ ->
                 val entered = etFolder.text.toString().trim()
                 val folder = if (autoCreateWebImage) {
-                    val safeBatchName = entered
+                    entered
                         .replace(Regex("[\\\\/:*?\"<>|]"), "_")
                         .replace(Regex("\\s+"), " ")
                         .trim()
                         .trim('.')
                         .take(48)
                         .ifBlank { suggestedBatchFolder }
-                    "${ImageNetworkHelper.WEB_IMAGE_FOLDER}/$safeBatchName"
                 } else {
                     entered.ifEmpty { "MyCollection" }
                 }
@@ -3639,12 +3752,12 @@ class GalleryActivity : AppCompatActivity() {
 
             val folderPreparedBeforeImages = if (isAiAutoSave) {
                 try {
-                    savePixivTagsSidecar(targetFolder, allowEmptyTags = true)
+                    ImageNetworkHelper.ensureDownloadsFolderReady(this, targetFolder)
                 } catch (_: Exception) {
                     false
                 }
             } else {
-                false
+                true
             }
 
             if (isAiAutoSave && !folderPreparedBeforeImages) {
@@ -3655,7 +3768,7 @@ class GalleryActivity : AppCompatActivity() {
                     AlertDialog.Builder(this)
                         .setTitle("تعذر إنشاء مجلد الدفعة")
                         .setMessage(
-                            "لم يستطع أفق إنشاء Downloads/$targetFolder قبل تنزيل الصور. لم نبدأ تنزيل الصور ولم نفتح Freeimage."
+                            "لم يستطع أفق تجهيز مجلد Downloads/$targetFolder قبل تنزيل الصور. لم نبدأ تنزيل الصور ولم نفتح Freeimage."
                         )
                         .setPositiveButton("حسنًا", null)
                         .show()
@@ -3714,15 +3827,6 @@ class GalleryActivity : AppCompatActivity() {
                 }
             }
 
-            val tagsSaved = if (isAiAutoSave) {
-                folderPreparedBeforeImages
-            } else {
-                try {
-                    savePixivTagsSidecar(targetFolder)
-                } catch (_: Exception) {
-                    false
-                }
-            }
             val allImagesVerifiedInTargetFolder = isAiAutoSave &&
                 savedUris.size == targets.size &&
                 ImageNetworkHelper.verifySavedFilesInDownloadsFolder(this, savedUris, targetFolder)
@@ -3731,10 +3835,9 @@ class GalleryActivity : AppCompatActivity() {
                 btnDownloadSelected.isEnabled = true
                 updateSelectionUi()
 
-                val webImageBatchPrefix = "${ImageNetworkHelper.WEB_IMAGE_FOLDER}/"
                 val localBatchFolderConfirmed = isAiAutoSave &&
-                    targetFolder.startsWith(webImageBatchPrefix) &&
-                    targetFolder.removePrefix(webImageBatchPrefix).isNotBlank() &&
+                    targetFolder.isNotBlank() &&
+                    targetFolder != ImageNetworkHelper.DOWNLOADS_ROOT_FOLDER &&
                     folderPreparedBeforeImages &&
                     allImagesVerifiedInTargetFolder &&
                     savedUris.size == targets.size &&
@@ -3802,31 +3905,32 @@ class GalleryActivity : AppCompatActivity() {
                     finishGalleryAiAutoFlow()
                 }
 
+                val shownFolderPath = if (targetFolder == ImageNetworkHelper.DOWNLOADS_ROOT_FOLDER) {
+                    "Downloads"
+                } else {
+                    "Downloads/$targetFolder"
+                }
                 val resultText = buildString {
                     append("نتيجة حفظ الصور: $ok من ${targets.size}")
                     if (failedImageNumbers.isNotEmpty()) {
                         append("\nفشل حفظ ${failedImageNumbers.size} صورة (الأرقام: ${failedImageNumbers.joinToString(", ")})")
                     }
                     if (isAiAutoSave && !folderPreparedBeforeImages) {
-                        append("\nتعذر إنشاء مجلد الدفعة أو لم يؤكد Android مسار Downloads/WebImage؛ لم نفتح Freeimage.")
+                        append("\nتعذر إنشاء مجلد الدفعة Downloads/$targetFolder؛ لم نفتح Freeimage.")
                     } else if (isAiAutoSave && !allImagesVerifiedInTargetFolder) {
                         append("\nAndroid لم يؤكد أن كل الصور موجودة داخل مجلد الدفعة نفسه؛ لذلك لم نفتح Freeimage.")
                     }
                     if (retriedSuccessCount > 0) {
                         append("\nنجحت $retriedSuccessCount صورة بعد إعادة المحاولة")
                     }
-                    append("\nالمجلد: Downloads/$targetFolder")
-                    append(
-                        if (tagsSaved) "\nملف الوسوم: محفوظ"
-                        else "\nملف الوسوم: تعذر حفظه"
-                    )
+                    append("\nالمجلد: $shownFolderPath")
                     if (failedReasons.isNotEmpty()) {
                         append("\n")
                         append(failedReasons.take(3).joinToString("\n"))
                     }
                 }
 
-                if (failedImageNumbers.isNotEmpty() || !tagsSaved ||
+                if (failedImageNumbers.isNotEmpty() ||
                     (isAiAutoSave && savedUris.size != targets.size) ||
                     (isAiAutoSave && !localBatchFolderConfirmed)
                 ) {
@@ -3847,14 +3951,9 @@ class GalleryActivity : AppCompatActivity() {
         worker.execute {
             val baseNames = targets.mapIndexed { idx, url -> buildFormattedBaseName(url, idx) }
             val zipName = ImageNetworkHelper.exportZipToDownloads(this, targets, pageUrl, baseNames, "OfoqImages", skipHistory = incognitoSaveEnabled)
-            val tagsSaved = savePixivTagsSidecar("OfoqImages")
             runOnUiThread {
                 if (zipName != null) {
-                    showGalleryNotice(
-                        if (tagsSaved) "تم حفظ $zipName وملف الوسوم في Downloads/OfoqImages"
-                        else "تم حفظ $zipName في Downloads/OfoqImages",
-                        3600L
-                    )
+                    showGalleryNotice("تم حفظ $zipName في Downloads/OfoqImages", 3600L)
                 } else {
                     showGalleryNotice("تعذر إنشاء ملف ZIP", 3000L)
                 }
@@ -4241,7 +4340,6 @@ class GalleryActivity : AppCompatActivity() {
                         shortTitle,
                         24
                     )
-                    savePixivTagsSidecar(subFolder)
                     val shouldCreateRemoteAlbum = selectedAlbum == null || selectedAlbum.albumUrl.isBlank()
                     AppSessionData.pendingImgbbAlbumTitle = if (shouldCreateRemoteAlbum) shortTitle else null
                     AppSessionData.pendingImgbbAlbumDesc = if (shouldCreateRemoteAlbum) tagsCsv else null
@@ -4407,7 +4505,6 @@ class GalleryActivity : AppCompatActivity() {
                             shortTitle,
                             24
                         )
-                        savePixivTagsSidecar(subFolder)
                         val shouldCreateRemoteAlbum = createRemoteAlbumAfterUpload ||
                             (album != null && album.albumUrl.isBlank())
                         AppSessionData.pendingImgbbAlbumTitle = if (shouldCreateRemoteAlbum) shortTitle else null

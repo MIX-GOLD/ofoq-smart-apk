@@ -249,7 +249,7 @@ class BrowserActivity : AppCompatActivity() {
         } else if (result.resultCode == Activity.RESULT_OK) {
             Toast.makeText(
                 this,
-                "لم يستطع أفق قراءة الصور المختارة. أعد اختيار الصور من مجلد WebImage.",
+                "لم يستطع أفق قراءة الصور المختارة. أعد اختيار الصور من مجلد الحفظ داخل Downloads.",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -715,7 +715,7 @@ class BrowserActivity : AppCompatActivity() {
 
                 Toast.makeText(
                     this@BrowserActivity,
-                    "تم إنشاء ألبوم ImgBB بنجاح. سيتم الرجوع إلى أفق لحفظ الصور في Downloads/WebImage دون رفعها.",
+                    "تم إنشاء ألبوم ImgBB بنجاح. سيتم الرجوع إلى أفق لحفظ الصور داخل Downloads دون رفعها.",
                     Toast.LENGTH_LONG
                 ).show()
 
@@ -1181,11 +1181,15 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun isPendingFreeimageLocalBatchReady(): Boolean {
         val expected = AppSessionData.pendingFreeimageExpectedCount
-        val folderPrefix = "Downloads/${ImageNetworkHelper.WEB_IMAGE_FOLDER}/"
+        val folderPrefix = "Downloads/"
+        val relativeFolder = AppSessionData.pendingFreeimageLocalFolderPath
+            .removePrefix(folderPrefix)
+            .trim('/')
         return AppSessionData.pendingFreeimageAutoUpload &&
             AppSessionData.pendingFreeimageLocalFolderReady &&
             AppSessionData.pendingFreeimageLocalFolderPath.startsWith(folderPrefix) &&
-            AppSessionData.pendingFreeimageLocalFolderPath.removePrefix(folderPrefix).isNotBlank() &&
+            relativeFolder.isNotBlank() &&
+            relativeFolder != ImageNetworkHelper.DOWNLOADS_ROOT_FOLDER &&
             expected > 0 &&
             AppSessionData.pendingFreeimageSavedCount == expected
     }
@@ -3079,7 +3083,7 @@ class BrowserActivity : AppCompatActivity() {
                         refreshAiAutoUi()
                         refreshImgbbBatchBar(
                             0, 1,
-                            "تم رفض تسليم الدفعة إلى Freeimage لأن مجلد Downloads/WebImage لم يتم تأكيده أولاً.",
+                            "تم رفض تسليم الدفعة إلى Freeimage لأن مجلد الحفظ داخل Downloads لم يتم تأكيده أولاً.",
                             true
                         )
                         filePathCallback?.onReceiveValue(null)
@@ -5684,8 +5688,13 @@ class BrowserActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#181A22"))
         }
 
+        val keyboardTypingEnabled = AppSettingsStore.isKeyboardTypingEnabled(this)
         val tvStage = TextView(this).apply {
-            text = "جاري كتابة عنوان المجلد تلقائياً من الكيبورد..."
+            text = if (keyboardTypingEnabled) {
+                "جاري كتابة عنوان المجلد تلقائياً من الكيبورد..."
+            } else {
+                "وضع بدون كيبورد: إدخال اسم المجلد مباشرة بدون فتح الكيبورد..."
+            }
             setTextColor(Color.parseColor("#93C5FD"))
             textSize = 12f
         }
@@ -5696,9 +5705,12 @@ class BrowserActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_dark_chip)
             setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
             isSingleLine = true
+            if (!keyboardTypingEnabled) {
+                clearFocus()
+            }
         }
         val tvSummary = TextView(this).apply {
-            text = "الصور المكتشفة: ${imageUrls.size} صورة · الوسوم المستخرجة: ${tags.size} وسم"
+            text = "الصور المكتشفة: ${imageUrls.size} صورة (بدون تنزيل ملف وسوم)"
             setTextColor(Color.parseColor("#6EE7B7"))
             textSize = 12f
             setPadding(0, (10 * density).toInt(), 0, (4 * density).toInt())
@@ -5722,9 +5734,9 @@ class BrowserActivity : AppCompatActivity() {
         var typingRunnable: Runnable? = null
 
         val alert = AlertDialog.Builder(this)
-            .setTitle("AI تلقائي — إنشاء مجلد Pixiv بالصور والوسوم")
+            .setTitle("AI تلقائي — إنشاء مجلد Pixiv بالصور")
             .setView(container)
-            .setPositiveButton("إنشاء المجلد وحفظ الصور والوسوم", null)
+            .setPositiveButton("إنشاء المجلد وحفظ الصور", null)
             .setNegativeButton("إلغاء") { d, _ ->
                 typingRunnable?.let { autoTypeHandler.removeCallbacks(it) }
                 d.dismiss()
@@ -5747,7 +5759,7 @@ class BrowserActivity : AppCompatActivity() {
             )
             Toast.makeText(
                 this,
-                "جاري حفظ ${imageUrls.size} صورة و ${resolvedTags.size} وسم إنجليزي داخل مجلد: ${record.title}",
+                "جاري حفظ ${imageUrls.size} صورة داخل مجلد: ${record.title}",
                 Toast.LENGTH_SHORT
             ).show()
             contextWorker.execute {
@@ -5774,20 +5786,6 @@ class BrowserActivity : AppCompatActivity() {
                         }
                     }
                 }
-                val tagsTxt = buildString {
-                    appendLine("العنوان: ${record.title}")
-                    if (author.isNotBlank()) appendLine("المؤلف: $author")
-                    if (sourceUrl.isNotBlank()) appendLine("الرابط: $sourceUrl")
-                    appendLine("عدد الصور: $savedCount")
-                    appendLine()
-                    appendLine("الوسوم (English Tags):")
-                    if (resolvedTags.isNotEmpty()) {
-                        appendLine(resolvedTags.joinToString(" ") { "#$it" })
-                    } else {
-                        appendLine("(لا توجد وسوم)")
-                    }
-                }
-                ImageNetworkHelper.saveTextFileToDownloads(this, "tags.txt", tagsTxt, subPath)
                 runOnUiThread {
                     if (AppSettingsStore.isAiAutoImgbbEnabled(this)) {
                         val shortAlbumTitle = ImgbbAlbumsStore.formatShortAlbumTitle(record.title)
@@ -5860,7 +5858,7 @@ class BrowserActivity : AppCompatActivity() {
                     } else {
                         Toast.makeText(
                             this,
-                            "تم إنشاء المجلد وحفظ $savedCount صورة و ${resolvedTags.size} وسم إنجليزي في الملفات",
+                            "تم إنشاء المجلد وحفظ $savedCount صورة في الملفات",
                             Toast.LENGTH_LONG
                         ).show()
                         val intent = Intent(this, FilesActivity::class.java).apply {
@@ -5876,13 +5874,34 @@ class BrowserActivity : AppCompatActivity() {
             alert.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 performSaveAndOpen()
             }
+            val targetTitle = extractedTitle.ifBlank { "مجلد Pixiv" }
+            if (!keyboardTypingEnabled) {
+                alert.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(etTitle.windowToken, 0)
+                isProgrammaticType = true
+                etTitle.setText(targetTitle)
+                etTitle.setSelection(targetTitle.length)
+                isProgrammaticType = false
+                tvStage.text = "وضع بدون كيبورد: تم إدخال العنوان مباشرة"
+                if (autoSubmit) {
+                    autoTypeHandler.postDelayed({
+                        if (!userEdited && alert.isShowing) {
+                            val posBtn = alert.getButton(AlertDialog.BUTTON_POSITIVE)
+                            if (posBtn != null) posBtn.performClick() else performSaveAndOpen()
+                        }
+                    }, 360L)
+                }
+                return@setOnShowListener
+            }
+
+            alert.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
             etTitle.requestFocus()
             etTitle.postDelayed({
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                 imm?.showSoftInput(etTitle, InputMethodManager.SHOW_IMPLICIT)
             }, 150L)
 
-            val targetTitle = extractedTitle.ifBlank { "مجلد Pixiv" }
             var idx = 0
             val stepper = object : Runnable {
                 override fun run() {
