@@ -102,15 +102,7 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var btnTabGroups: View
     private lateinit var btnBrowserMenu: ImageButton
     private lateinit var tvTabCountBadge: TextView
-    private lateinit var aiStatusBar: View
-    private lateinit var tvAiStatusBanner: TextView
     private var activeStatusToast: Toast? = null
-    private lateinit var tvAiTimerBadge: TextView
-    private lateinit var pbAiTimer: ProgressBar
-    private lateinit var tvAiSpeedQuick: TextView
-    private lateinit var btnAiPagePrev: Button
-    private lateinit var btnAiPageOff: Button
-    private lateinit var btnAiPageNext: Button
     private lateinit var llImgbbBatchProgress: View
     private lateinit var tvImgbbBatchStatus: TextView
     private lateinit var pbImgbbBatch: ProgressBar
@@ -140,12 +132,6 @@ class BrowserActivity : AppCompatActivity() {
     private var aiCleanedSessionCount = 0
     private var aiLastFoundOnPage = 0
     private var aiLastToastMs = 0L
-    private var aiLastAutoNavUrl = ""
-    private var aiLastAutoNavMs = 0L
-    private var aiTimerPhase = "idle"
-    private var aiTimerEndMs = 0L
-    private var aiTimerTotalMs = 0
-    private var aiPopupTimerUpdater: ((String, Int, Int) -> Unit)? = null
     private var isWebPageLoading = false
     private var webLoadProgress = 100
     private var aiPendingDelayedScan: Runnable? = null
@@ -169,40 +155,12 @@ class BrowserActivity : AppCompatActivity() {
     private var lastHostRecoveryBatchKey: String = ""
     private val autoTypeHandler = Handler(Looper.getMainLooper())
 
-    private val aiCountdownRunnable = object : Runnable {
-        override fun run() {
-            if (aiTimerPhase == "idle" || aiTimerTotalMs <= 0) {
-                updateAiCountdownUi("idle", 0, 0)
-                return
-            }
-            val rem = (aiTimerEndMs - System.currentTimeMillis()).toInt().coerceAtLeast(0)
-            updateAiCountdownUi(aiTimerPhase, rem, aiTimerTotalMs)
-            if (rem > 0 && AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity)) {
-                aiPollHandler.postDelayed(this, 150L)
-            } else {
-                aiTimerPhase = "idle"
-                updateAiCountdownUi("idle", 0, 0)
-            }
-        }
-    }
-
-    private val aiPollRunnable = object : Runnable {
-        override fun run() {
-            if (!AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity)) return
-            val currentUrl = webView.url ?: ""
-            if (!isWebPageLoading && webLoadProgress >= 100 && currentUrl.contains("pixiv.net", ignoreCase = true)) {
-                runAiAutoBookmarkCleanerOnPage()
-            }
-            aiPollHandler.postDelayed(this, 3000L)
-        }
-    }
-
     private fun cancelPendingAiCleanerAfterLoad() {
         aiPendingDelayedScan?.let { aiPollHandler.removeCallbacks(it) }
         aiPendingDelayedScan = null
     }
 
-    private fun scheduleAiCleanerAfterPageLoad(settleDelayMs: Long = 2600L) {
+    private fun scheduleAiCleanerAfterPageLoad(settleDelayMs: Long = 2200L) {
         cancelPendingAiCleanerAfterLoad()
         if (!AppSettingsStore.isAiAutoCleanEnabled(this)) return
         val task = object : Runnable {
@@ -460,55 +418,9 @@ class BrowserActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onAiTimerTick(phase: String, remainingMs: Int, totalMs: Int) {
             runOnUiThread {
-                aiPollHandler.removeCallbacks(aiCountdownRunnable)
-                if (phase == "idle" || totalMs <= 0 || !AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity)) {
-                    aiTimerPhase = "idle"
-                    aiTimerTotalMs = 0
-                    aiTimerEndMs = 0L
-                    updateAiCountdownUi("idle", 0, 0)
-                    if (!isCursorPreviewRunning) {
-                        hideBrowserAiCursor()
-                    }
-                    return@runOnUiThread
+                if (phase == "idle" && !isCursorPreviewRunning) {
+                    hideBrowserAiCursor()
                 }
-                aiTimerPhase = phase
-                aiTimerTotalMs = totalMs.coerceAtLeast(100)
-                aiTimerEndMs = System.currentTimeMillis() + remainingMs.coerceAtLeast(0).toLong()
-                updateAiCountdownUi(phase, remainingMs.coerceAtLeast(0), aiTimerTotalMs)
-                aiPollHandler.postDelayed(aiCountdownRunnable, 150L)
-            }
-        }
-
-        @JavascriptInterface
-        fun onAiAutoNavigate(nextUrl: String, direction: String) {
-            if (!nextUrl.startsWith("http://") && !nextUrl.startsWith("https://")) return
-            runOnUiThread {
-                if (!AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity)) return@runOnUiThread
-                val activeUrl = getActiveTab()?.url.orEmpty()
-                val loadedUrl = webView.url.orEmpty()
-                if (tabSiteKey(activeUrl) != "pixiv.net" || tabSiteKey(loadedUrl) != "pixiv.net") {
-                    return@runOnUiThread
-                }
-                if (AppSessionData.pendingFreeimageAutoUpload ||
-                    AppSessionData.pendingImgbbUploadStarted ||
-                    AppSessionData.pendingAiAutoCreateImgBBAlbum
-                ) {
-                    return@runOnUiThread
-                }
-                val now = System.currentTimeMillis()
-                if (nextUrl == aiLastAutoNavUrl && now - aiLastAutoNavMs < 3500L) return@runOnUiThread
-                aiLastAutoNavUrl = nextUrl
-                aiLastAutoNavMs = now
-                val label = if (direction == "prev") "السابقة" else "التالية"
-                isWebPageLoading = true
-                webLoadProgress = 0
-                cancelPendingAiCleanerAfterLoad()
-                Toast.makeText(
-                    this@BrowserActivity,
-                    "AI التلقائي: الانتقال إلى الصفحة $label وانتظار تحميلها...",
-                    Toast.LENGTH_SHORT
-                ).show()
-                openInputTarget(nextUrl)
             }
         }
 
@@ -2906,14 +2818,6 @@ class BrowserActivity : AppCompatActivity() {
         btnTabGroups = findViewById(R.id.btnTabGroups)
         btnBrowserMenu = findViewById(R.id.btnBrowserMenu)
         tvTabCountBadge = findViewById(R.id.tvTabCountBadge)
-        aiStatusBar = findViewById(R.id.aiStatusBar)
-        tvAiStatusBanner = findViewById(R.id.tvAiStatusBanner)
-        tvAiTimerBadge = findViewById(R.id.tvAiTimerBadge)
-        pbAiTimer = findViewById(R.id.pbAiTimer)
-        tvAiSpeedQuick = findViewById(R.id.tvAiSpeedQuick)
-        btnAiPagePrev = findViewById(R.id.btnAiPagePrev)
-        btnAiPageOff = findViewById(R.id.btnAiPageOff)
-        btnAiPageNext = findViewById(R.id.btnAiPageNext)
         llImgbbBatchProgress = findViewById(R.id.llImgbbBatchProgress)
         tvImgbbBatchStatus = findViewById(R.id.tvImgbbBatchStatus)
         pbImgbbBatch = findViewById(R.id.pbImgbbBatch)
@@ -2929,7 +2833,7 @@ class BrowserActivity : AppCompatActivity() {
         btnImgbbBatchCancel.setOnClickListener {
             stopAllAiAutoAndSmartBrainAutomations(
                 disableAllModes = true,
-                reasonMessage = "تم إيقاف AI Auto والشريط العلوي وأتمتة المتصفح بالكامل."
+                reasonMessage = "تم إيقاف AI Auto وأتمتة المتصفح بالكامل."
             )
         }
         if (AppSessionData.pendingImgbbBatchTotal > 0 &&
@@ -2947,7 +2851,6 @@ class BrowserActivity : AppCompatActivity() {
             )
         }
 
-        tvAiSpeedQuick.setOnClickListener { showAiControlDialog() }
         btnAiAutoToggle.setOnClickListener { showAiControlDialog() }
         btnAiAutoToggle.setOnLongClickListener {
             toggleAiAutoClean()
@@ -2955,14 +2858,11 @@ class BrowserActivity : AppCompatActivity() {
         }
         startBrowserAiFabAnimation()
 
-        btnAiPagePrev.setOnClickListener { updateAiPageDirection("prev") }
-        btnAiPageOff.setOnClickListener { updateAiPageDirection("off") }
-        btnAiPageNext.setOnClickListener { updateAiPageDirection("next") }
-
         if (savedInstanceState == null) {
             AppSettingsStore.setAiAutoFolderEnabled(this, false)
             AppSettingsStore.setAiAutoImgbbEnabled(this, false)
             AppSettingsStore.setAiAutoCleanEnabled(this, false)
+            AppSettingsStore.setAiPageDirection(this, "off")
             cancelPendingPixivAutoStart()
             lastAutoFolderUrl = ""
             AppSessionData.clearPendingPixivMetadata()
@@ -3011,6 +2911,11 @@ class BrowserActivity : AppCompatActivity() {
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+        webView.setBackgroundColor(Color.parseColor("#0F1117"))
+        webView.visibility = View.VISIBLE
+        webView.onResume()
+        webView.resumeTimers()
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -3207,8 +3112,7 @@ class BrowserActivity : AppCompatActivity() {
                 if (view !== webView ||
                     webViewOwnerTabId != tabsState.activeTabId ||
                     url == "about:blank" ||
-                    isStaleCrossSiteCallbackForPendingTabSwitch(url) ||
-                    (!url.isNullOrBlank() && !webView.url.isNullOrBlank() && webView.url != url)
+                    isStaleCrossSiteCallbackForPendingTabSwitch(url)
                 ) return
                 if (expectedNavTabId == webViewOwnerTabId &&
                     expectedNavSiteKey.isNotBlank() &&
@@ -3224,13 +3128,6 @@ class BrowserActivity : AppCompatActivity() {
                     "window.__ofoqNativePageLoading = true; window.__ofoqAiRunning = false; if (window.__ofoqAiTimer) { clearTimeout(window.__ofoqAiTimer); window.__ofoqAiTimer = null; }",
                     null
                 )
-                if (AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity)) {
-                    aiTimerPhase = "loading_page"
-                    aiTimerTotalMs = 2500
-                    aiTimerEndMs = System.currentTimeMillis() + 2500L
-                    tvAiStatusBanner.text = "التلقائي AI: في انتظار اكتمال تحميل الصفحة والصور..."
-                    updateAiCountdownUi("loading_page", 2500, 2500)
-                }
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -3238,8 +3135,7 @@ class BrowserActivity : AppCompatActivity() {
                 if (view !== webView ||
                     webViewOwnerTabId != tabsState.activeTabId ||
                     url == "about:blank" ||
-                    isStaleCrossSiteCallbackForPendingTabSwitch(url) ||
-                    (!url.isNullOrBlank() && !webView.url.isNullOrBlank() && webView.url != url)
+                    isStaleCrossSiteCallbackForPendingTabSwitch(url)
                 ) return
                 syncUrlBar(url)
                 updateActiveTabMetadata(url, view?.title)
@@ -3253,7 +3149,7 @@ class BrowserActivity : AppCompatActivity() {
                 }
                 updateNavState()
                 if (AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity)) {
-                    scheduleAiCleanerAfterPageLoad(2600L)
+                    scheduleAiCleanerAfterPageLoad(2200L)
                 }
             }
 
@@ -3262,8 +3158,7 @@ class BrowserActivity : AppCompatActivity() {
                 if (view !== webView ||
                     webViewOwnerTabId != tabsState.activeTabId ||
                     url == "about:blank" ||
-                    isStaleCrossSiteCallbackForPendingTabSwitch(url) ||
-                    (!url.isNullOrBlank() && !webView.url.isNullOrBlank() && webView.url != url)
+                    isStaleCrossSiteCallbackForPendingTabSwitch(url)
                 ) return
                 if (expectedNavTabId == webViewOwnerTabId &&
                     expectedNavSiteKey.isNotBlank() &&
@@ -3279,7 +3174,10 @@ class BrowserActivity : AppCompatActivity() {
                 }
                 isWebPageLoading = false
                 webLoadProgress = 100
+                progressBar.visibility = View.GONE
                 view?.evaluateJavascript("window.__ofoqNativePageLoading = false;", null)
+                view?.invalidate()
+                view?.requestLayout()
                 injectPixivAdCosmeticHideScript(view, url)
                 CookieManager.getInstance().flush()
                 syncUrlBar(url)
@@ -3452,6 +3350,18 @@ class BrowserActivity : AppCompatActivity() {
                     }
                 }
             }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: android.webkit.WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (view === webView && request?.isForMainFrame == true) {
+                    isWebPageLoading = false
+                    progressBar.visibility = View.GONE
+                }
+            }
         }
 
         setupWebViewLongPress()
@@ -3543,8 +3453,16 @@ class BrowserActivity : AppCompatActivity() {
 
         updateNavState()
         openInputTarget(startUrl)
+        webView.postDelayed({
+            if (!isFinishing && !isDestroyed &&
+                !isWebPageLoading &&
+                (webView.url.isNullOrBlank() || webView.url == "about:blank" || webView.contentHeight == 0) &&
+                startUrl.isNotBlank()
+            ) {
+                openInputTarget(startUrl)
+            }
+        }, 1800L)
         consumeAiAutoImgBBAlbumIntent(intent)
-        scheduleAiAutoPollIfNeeded()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -3629,11 +3547,26 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::webView.isInitialized) {
+            webView.visibility = View.VISIBLE
+            webView.onResume()
+            webView.resumeTimers()
+            if (::tabsState.isInitialized) {
+                val activeUrl = getActiveTab()?.url.orEmpty()
+                if (activeUrl.isNotBlank() &&
+                    !isWebPageLoading &&
+                    (webView.url.isNullOrBlank() || webView.url == "about:blank")
+                ) {
+                    webViewOwnerTabId = tabsState.activeTabId
+                    syncUrlBar(activeUrl)
+                    openInputTarget(activeUrl)
+                }
+            }
+        }
         if (AppSessionData.clearScanStateOnBrowserResume || !AppSessionData.isGalleryOpen) {
             resetCurrentTabScanState()
         }
         refreshAiAutoUi()
-        scheduleAiAutoPollIfNeeded()
     }
 
     override fun onPause() {
@@ -3641,6 +3574,9 @@ class BrowserActivity : AppCompatActivity() {
         activeStatusToast = null
         if (::tabsState.isInitialized) {
             saveCurrentWebViewStateForOwner()
+        }
+        if (::webView.isInitialized) {
+            webView.onPause()
         }
         super.onPause()
     }
@@ -3860,14 +3796,7 @@ class BrowserActivity : AppCompatActivity() {
         cancelPendingPixivAutoStart()
         lastAutoFolderUrl = ""
         aiLastFoundOnPage = 0
-        aiTimerPhase = "idle"
-        aiTimerTotalMs = 0
-        aiPollHandler.removeCallbacks(aiPollRunnable)
-        aiPollHandler.removeCallbacks(aiCountdownRunnable)
         cancelPendingAiCleanerAfterLoad()
-        if (::tvAiTimerBadge.isInitialized && ::pbAiTimer.isInitialized) {
-            updateAiCountdownUi("idle", 0, 0)
-        }
         isFreeimageUploadTracking = false
         hostRecoveryAttempts = 0
         lastHostRecoveryBatchKey = ""
@@ -3907,7 +3836,7 @@ class BrowserActivity : AppCompatActivity() {
         if (!next) {
             stopAllAiAutoAndSmartBrainAutomations(
                 disableAllModes = true,
-                reasonMessage = "تم إيقاف التشغيل التلقائي AI والشريط العلوي بالكامل"
+                reasonMessage = "تم إيقاف التشغيل التلقائي AI بالكامل"
             )
             return
         }
@@ -3925,58 +3854,13 @@ class BrowserActivity : AppCompatActivity() {
             Toast.LENGTH_SHORT
         ).show()
         runAiAutoBookmarkCleanerOnPage()
-        scheduleAiAutoPollIfNeeded()
-    }
-
-    private fun updateAiPageDirection(dir: String) {
-        AppSettingsStore.setAiPageDirection(this, dir)
-        refreshAiAutoUi()
-        webView.evaluateJavascript(
-            "window.__ofoqAiPageDirection = '$dir'; if (window.__ofoqAiPageTimer) { clearTimeout(window.__ofoqAiPageTimer); window.__ofoqAiPageTimer = null; }",
-            null
-        )
-        val label = when (dir) {
-            "next" -> "التبديل التلقائي للصفحات: الصفحة التالية"
-            "prev" -> "التبديل التلقائي للصفحات: الصفحة السابقة"
-            else -> "تم إيقاف التبديل التلقائي للصفحات"
-        }
-        Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
     }
 
     private fun updateAiDeleteDelayMs(ms: Int) {
         AppSettingsStore.setAiDeleteDelayMs(this, ms)
         val delayMs = AppSettingsStore.getAiDeleteDelayMs(this)
         refreshAiAutoUi()
-        updateAiCountdownUi(aiTimerPhase, if (aiTimerPhase == "idle") 0 else (aiTimerEndMs - System.currentTimeMillis()).toInt().coerceAtLeast(0), aiTimerTotalMs)
         webView.evaluateJavascript("window.__ofoqAiDeleteDelayMs = $delayMs;", null)
-    }
-
-    private fun updateAiPageDelayMs(ms: Int) {
-        AppSettingsStore.setAiPageDelayMs(this, ms)
-        val delayMs = AppSettingsStore.getAiPageDelayMs(this)
-        refreshAiAutoUi()
-        webView.evaluateJavascript("window.__ofoqAiPageDelayMs = $delayMs;", null)
-    }
-
-    private fun updateAiCountdownUi(phase: String, remainingMs: Int, totalMs: Int) {
-        val defaultSec = String.format(Locale.US, "%.1f ث", AppSettingsStore.getAiDeleteDelayMs(this) / 1000.0)
-        if (phase == "idle" || totalMs <= 0) {
-            tvAiTimerBadge.text = defaultSec
-            pbAiTimer.progress = 0
-        } else {
-            val sec = String.format(Locale.US, "%.1f ث", remainingMs.coerceAtLeast(0) / 1000.0)
-            val pct = (((totalMs - remainingMs).coerceAtLeast(0) * 100f) / totalMs.coerceAtLeast(1)).toInt().coerceIn(0, 100)
-            tvAiTimerBadge.text = sec
-            pbAiTimer.progress = pct
-        }
-        aiPopupTimerUpdater?.invoke(phase, remainingMs, totalMs)
-    }
-
-    private fun scheduleAiAutoPollIfNeeded() {
-        aiPollHandler.removeCallbacks(aiPollRunnable)
-        if (AppSettingsStore.isAiAutoCleanEnabled(this)) {
-            aiPollHandler.postDelayed(aiPollRunnable, 1500L)
-        }
     }
 
     private fun showAiControlDialog() {
@@ -4006,44 +3890,15 @@ class BrowserActivity : AppCompatActivity() {
         val btnPreviewCursor = dialog.findViewById<Button>(R.id.btnPopupPreviewCursor)
 
         val tvStatus = dialog.findViewById<TextView>(R.id.tvPopupAiStatus)
-        val tvTimer = dialog.findViewById<TextView>(R.id.tvPopupAiTimer)
-        val pbTimer = dialog.findViewById<ProgressBar>(R.id.pbPopupAiTimer)
         val btnToggle = dialog.findViewById<Button>(R.id.btnPopupAiToggle)
         val tvDeleteSpeedVal = dialog.findViewById<TextView>(R.id.tvPopupDeleteSpeedVal)
         val seekDeleteSpeed = dialog.findViewById<SeekBar>(R.id.seekPopupDeleteSpeed)
-        val btnPrev = dialog.findViewById<Button>(R.id.btnPopupAiPrev)
-        val btnOff = dialog.findViewById<Button>(R.id.btnPopupAiOff)
-        val btnNext = dialog.findViewById<Button>(R.id.btnPopupAiNext)
-        val tvPageSpeedVal = dialog.findViewById<TextView>(R.id.tvPopupPageSpeedVal)
-        val seekPageSpeed = dialog.findViewById<SeekBar>(R.id.seekPopupPageSpeed)
-        val btnStepPrev = dialog.findViewById<Button>(R.id.btnPopupStepPrev)
-        val btnStepNext = dialog.findViewById<Button>(R.id.btnPopupStepNext)
         val btnScanBookmarks = dialog.findViewById<Button>(R.id.btnPopupScanBookmarks)
         val tvScanResult = dialog.findViewById<TextView>(R.id.tvPopupAiScanResult)
         val btnViewCleanedLog = dialog.findViewById<Button>(R.id.btnPopupViewCleanedLog)
         val btnAiOpenSettings = dialog.findViewById<Button>(R.id.btnPopupAiOpenSettings)
         val btnAiPreviewCursor = dialog.findViewById<Button>(R.id.btnPopupAiPreviewCursor)
         var isScanningBookmarks = false
-
-        fun updatePopupTimer(phase: String, remainingMs: Int, totalMs: Int) {
-            val defaultSec = String.format(Locale.US, "%.1f ث", AppSettingsStore.getAiDeleteDelayMs(this) / 1000.0)
-            if (phase == "idle" || totalMs <= 0) {
-                val enabled = AppSettingsStore.isAiAutoCleanEnabled(this)
-                tvTimer.text = if (enabled) "المراقبة نشطة · الحذف: $defaultSec" else "المؤقت جاهز · الحذف: $defaultSec"
-                pbTimer.progress = 0
-            } else {
-                val sec = String.format(Locale.US, "%.1f ث", remainingMs.coerceAtLeast(0) / 1000.0)
-                val pct = (((totalMs - remainingMs).coerceAtLeast(0) * 100f) / totalMs.coerceAtLeast(1)).toInt().coerceIn(0, 100)
-                val label = when (phase) {
-                    "loading_page" -> "انتظار تحميل الصفحة..."
-                    "searching" -> "جاري التمرير والبحث..."
-                    "paginating" -> "الانتقال للأسفل خلال"
-                    else -> "إزالة القلب خلال"
-                }
-                tvTimer.text = "$label: $sec"
-                pbTimer.progress = pct
-            }
-        }
 
         fun refreshPopup() {
             val mode = AppSettingsStore.getAiAutoMode(this)
@@ -4083,9 +3938,7 @@ class BrowserActivity : AppCompatActivity() {
 
             val enabled = AppSettingsStore.isAiAutoCleanEnabled(this)
             val anyCleanOrBrainActive = enabled || anyFolderOrBrainActive
-            val dir = AppSettingsStore.getAiPageDirection(this)
             val delMs = AppSettingsStore.getAiDeleteDelayMs(this)
-            val pageMs = AppSettingsStore.getAiPageDelayMs(this)
             tvStatus.text = if (anyCleanOrBrainActive) "مفعّل" else "متوقف"
             tvStatus.setTextColor(if (anyCleanOrBrainActive) Color.parseColor("#6EE7B7") else Color.parseColor("#D4D4D8"))
             btnToggle.text = if (anyCleanOrBrainActive) "إيقاف التلقائي AI" else "تفعيل التلقائي AI"
@@ -4094,16 +3947,6 @@ class BrowserActivity : AppCompatActivity() {
             tvDeleteSpeedVal.text = "${AppSettingsStore.speedLabelArMs(delMs)} · ${AppSettingsStore.formatSecondsAr(delMs)}"
             seekDeleteSpeed.progress = ((delMs - 400) / 100).coerceIn(0, 46)
 
-            tvPageSpeedVal.text = "${AppSettingsStore.speedLabelArMs(pageMs)} · ${AppSettingsStore.formatSecondsAr(pageMs)}"
-            seekPageSpeed.progress = ((pageMs - 500) / 100).coerceIn(0, 55)
-
-            listOf("prev" to btnPrev, "off" to btnOff, "next" to btnNext).forEach { (id, btn) ->
-                val active = id == dir
-                btn.setBackgroundResource(if (active) R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
-                btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#D4D4D8"))
-            }
-            val rem = if (aiTimerPhase == "idle") 0 else (aiTimerEndMs - System.currentTimeMillis()).toInt().coerceAtLeast(0)
-            updatePopupTimer(aiTimerPhase, rem, aiTimerTotalMs)
             val bookmarksCount = BookmarksStore.getAll(this).size
             val cleanedCount = AiCleanedLogStore.getAll(this).size
             if (!isScanningBookmarks) {
@@ -4111,9 +3954,6 @@ class BrowserActivity : AppCompatActivity() {
             }
             btnViewCleanedLog.text = "سجل العناصر المنظفة ($cleanedCount)"
         }
-
-        aiPopupTimerUpdater = { phase, remainingMs, totalMs -> updatePopupTimer(phase, remainingMs, totalMs) }
-        dialog.setOnDismissListener { aiPopupTimerUpdater = null }
 
         btnModeFolder.setOnClickListener {
             AppSettingsStore.setAiAutoMode(this, "create_folder")
@@ -4141,9 +3981,6 @@ class BrowserActivity : AppCompatActivity() {
                 AppSettingsStore.setAiAutoMode(this, "create_folder")
                 refreshAiAutoUi()
                 dialog.dismiss()
-                showBrowserStatusNotice(
-                    "تم إغلاق نافذة AI Auto — ننتظر اكتمال تحميل الصفحة..."
-                )
                 val currentUrl = webView.url.orEmpty()
                 val isPixivArtwork = currentUrl.contains("pixiv.net", ignoreCase = true) &&
                     currentUrl.contains("/artworks/", ignoreCase = true)
@@ -4162,7 +3999,7 @@ class BrowserActivity : AppCompatActivity() {
             } else {
                 stopAllAiAutoAndSmartBrainAutomations(
                     disableAllModes = true,
-                    reasonMessage = "تم إيقاف AI Auto والشريط العلوي بالكامل"
+                    reasonMessage = "تم إيقاف AI Auto بالكامل"
                 )
                 refreshPopup()
             }
@@ -4203,7 +4040,7 @@ class BrowserActivity : AppCompatActivity() {
             ) {
                 stopAllAiAutoAndSmartBrainAutomations(
                     disableAllModes = true,
-                    reasonMessage = "تم إيقاف التشغيل التلقائي AI والشريط العلوي بالكامل"
+                    reasonMessage = "تم إيقاف التشغيل التلقائي AI بالكامل"
                 )
             } else {
                 toggleAiAutoClean()
@@ -4216,42 +4053,10 @@ class BrowserActivity : AppCompatActivity() {
                 val ms = 400 + progress * 100
                 updateAiDeleteDelayMs(ms)
                 tvDeleteSpeedVal.text = "${AppSettingsStore.speedLabelArMs(ms)} · ${AppSettingsStore.formatSecondsAr(ms)}"
-                val rem = if (aiTimerPhase == "idle") 0 else (aiTimerEndMs - System.currentTimeMillis()).toInt().coerceAtLeast(0)
-                updatePopupTimer(aiTimerPhase, rem, aiTimerTotalMs)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
-        seekPageSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                val ms = 500 + progress * 100
-                updateAiPageDelayMs(ms)
-                tvPageSpeedVal.text = "${AppSettingsStore.speedLabelArMs(ms)} · ${AppSettingsStore.formatSecondsAr(ms)}"
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-        btnPrev.setOnClickListener {
-            updateAiPageDirection("prev")
-            refreshPopup()
-        }
-        btnOff.setOnClickListener {
-            updateAiPageDirection("off")
-            refreshPopup()
-        }
-        btnNext.setOnClickListener {
-            updateAiPageDirection("next")
-            refreshPopup()
-        }
-        btnStepPrev.setOnClickListener {
-            dialog.dismiss()
-            stepPixivPage("prev")
-        }
-        btnStepNext.setOnClickListener {
-            dialog.dismiss()
-            stepPixivPage("next")
-        }
         btnScanBookmarks.setOnClickListener {
             if (isScanningBookmarks) return@setOnClickListener
             isScanningBookmarks = true
@@ -4589,8 +4394,6 @@ class BrowserActivity : AppCompatActivity() {
             )
         }
 
-        val shouldAdvance = AppSettingsStore.isAiAutoCleanEnabled(this) &&
-            AppSettingsStore.getAiPageDirection(this) != "off" && returnUrl.isNotBlank()
         AppSessionData.resetPendingImgbbAutomation()
         hideBrowserAiCursor()
         refreshImgbbBatchBar(done, total, completionText, true)
@@ -4598,13 +4401,8 @@ class BrowserActivity : AppCompatActivity() {
         autoTypeHandler.postDelayed({
             if (!isFinishing) {
                 llImgbbBatchProgress.visibility = View.GONE
-                if (shouldAdvance) {
-                    val direction = AppSettingsStore.getAiPageDirection(this)
-                    openUrlInSiteTab(returnUrl)
-                    autoTypeHandler.postDelayed({ if (!isFinishing) stepPixivPage(direction) }, 1400L)
-                }
             }
-        }, if (shouldAdvance) 1800L else 6500L)
+        }, 6500L)
     }
 
     private fun refreshImgbbBatchBar(done: Int, total: Int, statusText: String, visible: Boolean) {
@@ -5804,18 +5602,10 @@ class BrowserActivity : AppCompatActivity() {
                                 "جميع صور مجلد «${record.title}» ($skippedDuplicates صورة) مرفوعة مسبقاً على ImgBB — تم منع التكرار تلقائياً",
                                 Toast.LENGTH_LONG
                             ).show()
-                            val cleanOn = AppSettingsStore.isAiAutoCleanEnabled(this)
-                            val dir = AppSettingsStore.getAiPageDirection(this)
-                            if (cleanOn && dir != "off" && sourceUrl.isNotBlank()) {
-                                autoTypeHandler.postDelayed({
-                                    if (!isFinishing) stepPixivPage(dir)
-                                }, 1000L)
-                            } else {
-                                val intent = Intent(this, FilesActivity::class.java).apply {
-                                    putExtra(FilesActivity.EXTRA_SELECT_FOLDER_ID, record.id)
-                                }
-                                startActivity(intent)
+                            val intent = Intent(this, FilesActivity::class.java).apply {
+                                putExtra(FilesActivity.EXTRA_SELECT_FOLDER_ID, record.id)
                             }
+                            startActivity(intent)
                             return@runOnUiThread
                         }
 
@@ -6030,35 +5820,21 @@ class BrowserActivity : AppCompatActivity() {
         openInputTarget(nextUrl)
     }
 
-    private fun stepPixivPage(direction: String) {
-        val rawUrl = webView.url ?: getActiveTab()?.url.orEmpty()
-        if (!isPaginatedUrl(rawUrl)) {
-            Toast.makeText(this, "افتح صفحة Pixiv للتنقل بين الصفحات", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val uri = Uri.parse(rawUrl)
-        val (_, curPage) = resolvePaginationKeyAndCurrent(uri, rawUrl)
-        val nextPage = if (direction == "prev") curPage - 1 else curPage + 1
-        jumpToPixivPage(nextPage)
-    }
-
     private fun startBrowserAiFabAnimation() {
-        // AI Auto pill is now docked cleanly inside the bottom toolbar matching Web; no floating bob animation needed.
         browserAiFabAnimators.forEach { it.cancel() }
         browserAiFabAnimators.clear()
-        btnAiAutoToggle.translationY = 0f
-        btnAiAutoToggle.scaleX = 1.0f
-        btnAiAutoToggle.scaleY = 1.0f
+        if (!::btnAiAutoToggle.isInitialized) return
+        val pulse = ObjectAnimator.ofFloat(btnAiAutoToggle, View.ALPHA, 1f, 0.88f, 1f).apply {
+            duration = 2400L
+            repeatCount = ObjectAnimator.INFINITE
+            start()
+        }
+        browserAiFabAnimators.add(pulse)
     }
 
     private fun refreshAiAutoUi() {
         val enabled = AppSettingsStore.isAiAutoCleanEnabled(this)
         val autoFolderOn = AppSettingsStore.isAiAutoFolderEnabled(this)
-        val autoImgbbOn = AppSettingsStore.isAiAutoImgbbEnabled(this)
-        val totalCleaned = AppSettingsStore.getAiCleanedCount(this)
-        val pageDir = AppSettingsStore.getAiPageDirection(this)
-        val delMs = AppSettingsStore.getAiDeleteDelayMs(this)
-        tvAiSpeedQuick.text = AppSettingsStore.formatSecondsAr(delMs)
 
         val browserActive = enabled || autoFolderOn || AppSessionData.aiAutoTaskRunning
         AppSessionData.browserAiAutoActive = browserActive
@@ -6080,30 +5856,6 @@ class BrowserActivity : AppCompatActivity() {
                 "إعدادات AI Auto — متوقف"
             }
         }
-
-        if (enabled) {
-            aiStatusBar.visibility = View.VISIBLE
-            tvAiStatusBanner.text = when {
-                aiCleanedSessionCount > 0 ->
-                    "التلقائي AI مفعّل · تمت إزالة $aiCleanedSessionCount صورة محذوفة بهدوء (الإجمالي: $totalCleaned)"
-                aiLastFoundOnPage > 0 ->
-                    "التلقائي AI مفعّل · تم رصد $aiLastFoundOnPage بطاقة محذوفة — جاري إزالة القلب بهدوء..."
-                else ->
-                    "التلقائي AI مفعّل — يبحث عن البطاقات المحذوفة (削除済み) ويزيل القلب بهدوء"
-            }
-            val dirButtons = listOf(
-                "prev" to btnAiPagePrev,
-                "off" to btnAiPageOff,
-                "next" to btnAiPageNext
-            )
-            dirButtons.forEach { (id, btn) ->
-                val active = id == pageDir
-                btn.setBackgroundResource(if (active) R.drawable.bg_active_chip else R.drawable.bg_dark_chip)
-                btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#D4D4D8"))
-            }
-        } else {
-            aiStatusBar.visibility = View.GONE
-        }
     }
 
     private fun runAiAutoBookmarkCleanerOnPage() {
@@ -6116,15 +5868,13 @@ class BrowserActivity : AppCompatActivity() {
             AppSessionData.pendingImgbbUploadStarted ||
             AppSessionData.pendingAiAutoCreateImgBBAlbum
         ) return
-        val dir = AppSettingsStore.getAiPageDirection(this)
         val deleteDelayMs = AppSettingsStore.getAiDeleteDelayMs(this)
-        val pageDelayMs = AppSettingsStore.getAiPageDelayMs(this)
 
         val js = """
 window.__ofoqNativePageLoading = false;
-window.__ofoqAiPageDirection = '$dir';
+window.__ofoqAiPageDirection = 'off';
 window.__ofoqAiDeleteDelayMs = $deleteDelayMs;
-window.__ofoqAiPageDelayMs = $pageDelayMs;
+window.__ofoqAiPageDelayMs = 2200;
 (function() {
   window.__ofoqAiAutoEnabled = true;
   if (window.__ofoqAiRunning) return;
@@ -6677,116 +6427,8 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
   }
 
   function scheduleAutoPageNavigationIfEnabled() {
-    var dir = window.__ofoqAiPageDirection;
-    if (!window.__ofoqAiAutoEnabled || (dir !== 'next' && dir !== 'prev')) {
-      return;
-    }
-    if (window.__ofoqAiPageTimer) {
-      return;
-    }
-    var href = window.location.href || '';
-    if (!/\/(bookmarks|tags|discovery|illustration|manga)/i.test(href) && href.indexOf('p=') === -1) {
-      return;
-    }
-    var pageMatch = (window.location.search || '').match(/[?&]p=(\d+)/);
-    var currentPage = pageMatch ? Math.max(1, Number(pageMatch[1])) : 1;
-    var targetPage = dir === 'prev' ? currentPage - 1 : currentPage + 1;
-    if (targetPage < 1) {
-      return;
-    }
-
-    var bottomBtn = findBottomPaginationControl(dir, targetPage);
-    var targetUrl = bottomBtn && bottomBtn.href ? bottomBtn.href : '';
-    if (!targetUrl) {
-      var relSelector = dir === 'prev' ? 'a[rel="prev"]' : 'a[rel="next"]';
-      var relLink = document.querySelector(relSelector);
-      if (relLink && relLink.href) {
-        targetUrl = relLink.href;
-      }
-    }
-    if (!targetUrl) {
-      var navLinks = document.querySelectorAll('nav a[href*="p="], a[href*="?p="], a[href*="&p="]');
-      for (var i = 0; i < navLinks.length; i++) {
-        var linkHref = navLinks[i].href || '';
-        var lm = linkHref.match(/[?&]p=(\d+)/);
-        if (lm && Number(lm[1]) === targetPage) {
-          targetUrl = linkHref;
-          break;
-        }
-      }
-    }
-    if (!targetUrl) {
-      try {
-        var u = new URL(href);
-        u.searchParams.set('p', String(targetPage));
-        targetUrl = u.toString();
-      } catch (e) {
-        targetUrl = '';
-      }
-    }
-    if (!targetUrl || targetUrl === href) {
-      return;
-    }
-
-    try {
-      var maxBottom = Math.max(
-        0,
-        (document.documentElement ? document.documentElement.scrollHeight : document.body.scrollHeight) -
-          (window.innerHeight || 640)
-      );
-      window.scrollTo({ top: maxBottom, behavior: 'smooth' });
-      if (bottomBtn) {
-        bottomBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        bottomBtn.style.outline = '3px solid #0096FA';
-        bottomBtn.style.boxShadow = '0 0 0 4px rgba(0, 150, 250, 0.35)';
-        bottomBtn.style.borderRadius = '999px';
-        bottomBtn.style.transform = 'scale(1.12)';
-        bottomBtn.style.transition = 'transform 0.2s ease';
-      }
-    } catch (e) {}
-
-    var pageDelay = getPageDelayMs();
-    notifyTimer('paginating', pageDelay, pageDelay);
-    window.__ofoqAiPageTimer = setTimeout(function() {
-      window.__ofoqAiPageTimer = null;
-      if (!window.__ofoqAiAutoEnabled || window.__ofoqAiPageDirection !== dir) {
-        notifyTimer('idle', 0, 0);
-        return;
-      }
-      var beforeHref = window.location.href || '';
-      window.__ofoqAiPrevHref = beforeHref;
-      window.__ofoqAiPrevSig = captureDomWorkSignature();
-      window.__ofoqAiAwaitingPageLoad = true;
-      window.__ofoqAiPageNavAt = Date.now();
-      window.__ofoqAiDomReadyAt = 0;
-      window.__ofoqAiScannedHref = '';
-      notifyTimer('loading_page', 1500, 1500);
-
-      if (bottomBtn && document.body.contains(bottomBtn)) {
-        try {
-          notifyNativeCursor(bottomBtn, dir === 'prev' ? 'نقر · الصفحة السابقة' : 'نقر · الصفحة التالية', true);
-          humanMoveAndTap(bottomBtn, function() {
-            hideHumanCursor();
-          });
-        } catch (e) {}
-      }
-      setTimeout(function() {
-        if (!window.__ofoqAiAutoEnabled || window.__ofoqAiPageDirection !== dir) {
-          window.__ofoqAiAwaitingPageLoad = false;
-          notifyTimer('idle', 0, 0);
-          return;
-        }
-        if ((window.location.href || '') === beforeHref) {
-          if (window.OfoqBridge && typeof window.OfoqBridge.onAiAutoNavigate === 'function') {
-            window.OfoqBridge.onAiAutoNavigate(targetUrl, dir);
-          } else {
-            window.location.href = targetUrl;
-          }
-        } else {
-          ensurePageLoadedBeforeCleaning(startCleaningCycle);
-        }
-      }, 650);
-    }, pageDelay);
+    // Auto-page navigation and top bar timers have been disabled per user request.
+    return;
   }
 
   function getPageLoadSettleMs() {
@@ -7337,12 +6979,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         extractPixivPostMetadataAndOpenFolder(autoSubmit = true)
     }
 
-    private fun showBrowserStatusNotice(message: String, showInBanner: Boolean = true) {
-        if (showInBanner && ::aiStatusBar.isInitialized && ::tvAiStatusBanner.isInitialized) {
-            aiStatusBar.visibility = View.VISIBLE
-            tvAiStatusBanner.text = message
-            return
-        }
+    private fun showBrowserStatusNotice(message: String, showInBanner: Boolean = false) {
         activeStatusToast?.cancel()
         activeStatusToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
     }
@@ -7372,7 +7009,11 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         } else {
             "https://www.google.com/search?q=" + URLEncoder.encode(text, "UTF-8")
         }
-        if (webView.url != target) {
+        webView.visibility = View.VISIBLE
+        webView.onResume()
+        webView.resumeTimers()
+        webView.bringToFront()
+        if (webView.url != target || webView.contentHeight == 0) {
             tvFabBadge.visibility = View.GONE
             fabDownload.alpha = 1.0f
             detectedImages = emptyList()
@@ -7391,6 +7032,13 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                 target,
                 getActiveTab()?.isIncognito ?: false
             )
+            isWebPageLoading = true
+            webLoadProgress = 5
+            progressBar.progress = 5
+            progressBar.visibility = View.VISIBLE
+            syncUrlBar(target)
+            webView.invalidate()
+            webView.requestLayout()
             webView.loadUrl(target)
         }
     }
@@ -7443,6 +7091,7 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         if (isWebPageLoading ||
             webLoadProgress < 100 ||
             currentUrl == "about:blank" ||
+            webView.contentHeight == 0 ||
             pendingClearHistoryTabId == ownerId
         ) {
             perTabWebViewStates.remove(ownerId)
@@ -7527,15 +7176,17 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
         updateFabCountUi(cached.size, false)
         urlInput.setTextColor(if (target.isIncognito) Color.parseColor("#C4B5FD") else Color.parseColor("#F4F4F5"))
 
+        webView.visibility = View.VISIBLE
+        webView.onResume()
+        webView.resumeTimers()
+        webView.bringToFront()
+
         val loadSeq = ++navigationSeq
         val targetSiteKey = tabSiteKey(target.url)
         val savedState = perTabWebViewStates.remove(target.id)
         var restoredOwnState = false
         if (savedState != null) {
             webView.stopLoading()
-            isWebPageLoading = false
-            webLoadProgress = 100
-            progressBar.visibility = View.GONE
             val restored = try { webView.restoreState(savedState) } catch (_: Exception) { null }
             if (restored != null) {
                 restoredOwnState = true
@@ -7552,6 +7203,23 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
                 } else {
                     syncUrlBar(target.url)
                     BrowserTabsStore.save(this, tabsState)
+                    val verifyRestoreTask = Runnable {
+                        pendingTabNavigationRunnable = null
+                        if (!isFinishing && !isDestroyed &&
+                            loadSeq == navigationSeq &&
+                            tabsState.activeTabId == target.id &&
+                            webViewOwnerTabId == target.id &&
+                            (webView.url.isNullOrBlank() ||
+                                webView.url == "about:blank" ||
+                                (!isWebPageLoading && webView.contentHeight == 0))
+                        ) {
+                            expectedNavTabId = target.id
+                            expectedNavSiteKey = targetSiteKey
+                            webView.loadUrl(target.url)
+                        }
+                    }
+                    pendingTabNavigationRunnable = verifyRestoreTask
+                    webView.postDelayed(verifyRestoreTask, 350L)
                     return
                 }
             }
@@ -7559,36 +7227,24 @@ window.__ofoqAiPageDelayMs = $pageDelayMs;
 
         syncUrlBar(target.url)
         val mustStartFreshTab = isSwitchingTab && !restoredOwnState
-        if (mustStartFreshTab || webView.url != target.url) {
+        if (mustStartFreshTab || webView.url != target.url || webView.contentHeight == 0) {
             webView.stopLoading()
-            isWebPageLoading = false
-            webLoadProgress = 100
-            progressBar.visibility = View.GONE
+            isWebPageLoading = true
+            webLoadProgress = 5
+            progressBar.progress = 5
+            progressBar.visibility = View.VISIBLE
             expectedNavTabId = target.id
             expectedNavSiteKey = targetSiteKey
-
             if (mustStartFreshTab) {
                 pendingClearHistoryTabId = target.id
-                webView.loadUrl("about:blank")
-                val destination = target.url
-                val navTask = Runnable {
-                    pendingTabNavigationRunnable = null
-                    if (loadSeq == navigationSeq &&
-                        tabsState.activeTabId == target.id &&
-                        webViewOwnerTabId == target.id
-                    ) {
-                        webView.loadUrl(destination)
-                    } else if (pendingClearHistoryTabId == target.id) {
-                        pendingClearHistoryTabId = null
-                    }
-                }
-                pendingTabNavigationRunnable = navTask
-                webView.post(navTask)
-            } else {
-                webView.loadUrl(target.url)
             }
+            webView.invalidate()
+            webView.requestLayout()
+            webView.loadUrl(target.url)
         } else {
             clearExpectedNavigationLock()
+            webView.invalidate()
+            webView.requestLayout()
         }
     }
 

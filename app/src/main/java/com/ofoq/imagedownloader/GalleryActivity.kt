@@ -105,7 +105,7 @@ class GalleryActivity : AppCompatActivity() {
 
     private var priorityMode = "speed"
     private var filenameRule = "default"
-    private var customPrefix = "prefix"
+    private var customPrefix = ""
     private var customStartNum = 1
     private var customZeroPad = false
     private var filenameTemplate = "{site}_{date}_{n}"
@@ -2369,7 +2369,7 @@ class GalleryActivity : AppCompatActivity() {
             filenameRule = "custom"
             saveGalleryPrefs()
             refreshOptionPreviews()
-            val generatedPrefix = if (aiAutoFilenameEditorPending) {
+            val generatedPrefix = if (autoSelectAndOpenOptionsStarted && aiAutoFilenameEditorPending) {
                 aiAutoFilenameEditorPending = false
                 aiSuggestedFilenamePrefix
             } else {
@@ -2519,6 +2519,7 @@ class GalleryActivity : AppCompatActivity() {
             gravity = Gravity.START
             setPadding(0, 0, 0, dp(12))
         }
+        val initialKeyboardTypingEnabled = AppSettingsStore.isKeyboardTypingEnabled(this)
         val etStart = EditText(this).apply {
             hint = "1"
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -2529,6 +2530,9 @@ class GalleryActivity : AppCompatActivity() {
             setHintTextColor(Color.parseColor("#71717A"))
             setPadding(dp(8), dp(10), dp(8), dp(10))
             background = roundedBackground("#121318", 12, "#3F3F46", 1)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                showSoftInputOnFocus = initialKeyboardTypingEnabled
+            }
         }
         val tvNumToken = TextView(this).apply {
             text = "+num$"
@@ -2539,14 +2543,17 @@ class GalleryActivity : AppCompatActivity() {
             setPadding(dp(8), 0, dp(8), 0)
         }
         val etPrefix = EditText(this).apply {
-            hint = "prefix"
+            hint = "اسم الملف"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
-            setText(customPrefix)
+            setText(if (customPrefix == "prefix") "" else customPrefix)
             setTextColor(Color.parseColor("#FFFFFF"))
             setHintTextColor(Color.parseColor("#71717A"))
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = roundedBackground("#121318", 12, "#3F3F46", 1)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                showSoftInputOnFocus = initialKeyboardTypingEnabled
+            }
         }
         val topInputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2654,6 +2661,10 @@ class GalleryActivity : AppCompatActivity() {
         }
         fun refreshKeyboardLockUi() {
             keyboardTypingEnabled = AppSettingsStore.isKeyboardTypingEnabled(this)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                etPrefix.showSoftInputOnFocus = keyboardTypingEnabled
+                etStart.showSoftInputOnFocus = keyboardTypingEnabled
+            }
             if (keyboardTypingEnabled) {
                 tvKeyboardModeStatus.text = "الكتابة بالكيبورد: مفعّل"
                 tvKeyboardModeStatus.setTextColor(Color.parseColor("#6EE7B7"))
@@ -2752,7 +2763,7 @@ class GalleryActivity : AppCompatActivity() {
                 autoConfirmTask?.let { t -> autoDownloadHandler.removeCallbacks(t) }
                 autoConfirmTask = null
                 editorSaved = true
-                customPrefix = etPrefix.text.toString().trim().ifEmpty { "prefix" }
+                customPrefix = etPrefix.text.toString().trim().let { if (it == "prefix") "" else it }
                 customStartNum = etStart.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
                 customZeroPad = cbZeroPad.isChecked
                 pendingAutoKeyboardText = ""
@@ -2796,13 +2807,8 @@ class GalleryActivity : AppCompatActivity() {
                 imm?.hideSoftInputFromWindow(etPrefix.windowToken, 0)
                 etPrefix.clearFocus()
                 editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-                if (!autoTypedPrefix.isNullOrBlank() && etPrefix.text.isNullOrBlank()) {
-                    val prepared = autoTypedPrefix.replace(Regex("\\s+"), " ").trim().take(36)
-                    etPrefix.setText(prepared)
-                    etPrefix.setSelection(etPrefix.text.length)
-                }
                 tvInlineAutoStatus.visibility = View.VISIBLE
-                tvInlineAutoStatus.text = "الكتابة بالكيبورد مقفولة — تم التحويل للإدخال المباشر بدون كيبورد."
+                tvInlineAutoStatus.text = "الكتابة بالكيبورد مقفولة."
             }
         }
 
@@ -2825,7 +2831,7 @@ class GalleryActivity : AppCompatActivity() {
             editor.window?.setBackgroundDrawable(roundedBackground("#1B1C24", 20, "#3F3F46", 1))
             applyDarkDialogButtonContrast(editor)
 
-            if (!autoTypedPrefix.isNullOrBlank()) {
+            if (autoSelectAndOpenOptionsStarted && !autoTypedPrefix.isNullOrBlank()) {
                 if (keyboardTypingEnabled && accEnabledForAuto) {
                     editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
                     etPrefix.requestFocus()
@@ -3148,7 +3154,7 @@ class GalleryActivity : AppCompatActivity() {
 
         val autoChooseNewFolder = autoSelectAndOpenOptionsStarted
         var activeTargetId = if (autoChooseNewFolder) "NewFolder" else lastSelectedSaveTarget
-        var customFolderDraft = if (autoChooseNewFolder) buildWebImageBatchFolderName(targets) else "MyCollection"
+        var customFolderDraft = ""
 
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -3286,14 +3292,18 @@ class GalleryActivity : AppCompatActivity() {
             textDirection = View.TEXT_DIRECTION_RTL
         }
         val etNewFolder = EditText(this).apply {
-            hint = "مثال: Pixiv_Collection"
-            setText(customFolderDraft)
+            hint = "اسم المجلد الجديد"
+            setText("")
+            clearFocus()
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#71717A"))
             textSize = 13f
             isSingleLine = true
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = roundedBackground("#1C1E26", 8, "#3F3F46", 1)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                showSoftInputOnFocus = AppSettingsStore.isKeyboardTypingEnabled(this@GalleryActivity)
+            }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -3669,8 +3679,11 @@ class GalleryActivity : AppCompatActivity() {
         }
         val etFolder = EditText(this).apply {
             hint = "اسم مجلد هذه المجموعة"
-            setText(suggestedBatchFolder)
+            setText("")
             clearFocus()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                showSoftInputOnFocus = AppSettingsStore.isKeyboardTypingEnabled(this@GalleryActivity)
+            }
         }
         val folderDialog = AlertDialog.Builder(this)
             .setTitle("مجلد جديد")

@@ -587,7 +587,7 @@ object AppSettingsStore {
             isStaggeredLayout = prefs.getBoolean(KEY_GAL_STAGGERED, false),
             priorityMode = savedPriority,
             filenameRule = if (savedRule in validRules) savedRule else "default",
-            customPrefix = (prefs.getString(KEY_GAL_CUSTOM_PREFIX, "prefix") ?: "prefix").take(64),
+            customPrefix = (prefs.getString(KEY_GAL_CUSTOM_PREFIX, "") ?: "").let { if (it == "prefix") "" else it }.take(64),
             customStartNum = prefs.getInt(KEY_GAL_CUSTOM_START, 1).coerceIn(1, 99999),
             customZeroPad = prefs.getBoolean(KEY_GAL_CUSTOM_ZEROPAD, false),
             filenameTemplate = (prefs.getString(KEY_GAL_TEMPLATE, "{site}_{date}_{n}") ?: "{site}_{date}_{n}").ifBlank { "{site}_{date}_{n}" }
