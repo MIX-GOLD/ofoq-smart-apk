@@ -38,6 +38,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
@@ -56,6 +57,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -109,12 +111,16 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var btnImgbbBatchCancel: Button
     private lateinit var btnAiAutoToggle: TextView
     private lateinit var tvBrowserOfflineBanner: TextView
+    private lateinit var browserRootFrame: FrameLayout
     private lateinit var llBrowserAiCursorWrap: View
     private lateinit var viewBrowserAiRipple: View
     private lateinit var viewBrowserAiReticle: View
     private lateinit var viewBrowserAiCursor: ImageView
     private lateinit var tvBrowserAiCursorLabel: TextView
     private val browserCursorHandler = Handler(Looper.getMainLooper())
+    private var pendingBrowserCursorArrival: Runnable? = null
+    private var currentBrowserCursorTipX: Float = -1f
+    private var currentBrowserCursorTipY: Float = -1f
     private var isCursorPreviewRunning = false
     private var browserConnectivityManager: ConnectivityManager? = null
     private var browserNetworkCallback: ConnectivityManager.NetworkCallback? = null
@@ -390,19 +396,52 @@ class BrowserActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 isCursorPreviewRunning = false
-                if (!AppSettingsStore.isAiAutoCleanEnabled(this@BrowserActivity) &&
-                    !AppSettingsStore.isAiAutoFolderEnabled(this@BrowserActivity) &&
-                    !AppSessionData.aiAutoTaskRunning &&
-                    !AppSessionData.browserAiAutoActive
-                ) {
-                    hideBrowserAiCursor()
+                if (!isBrowserAiAutoActiveForCursor()) {
+                    hideBrowserAiCursor(force = true)
                     return@runOnUiThread
                 }
                 moveBrowserAiCursorTo(
-                    nx.coerceIn(0.05f, 0.95f),
-                    ny.coerceIn(0.05f, 0.95f),
+                    nx.coerceIn(0.005f, 0.995f),
+                    ny.coerceIn(0.005f, 0.995f),
                     label.ifBlank { "AI Auto" },
                     clicking
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun onAiCursorTapWeb(requestId: String, nx: Float, ny: Float, label: String) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !::webView.isInitialized) return@runOnUiThread
+                isCursorPreviewRunning = false
+                val safeId = requestId.replace("'", "").replace("\\", "")
+                if (!isBrowserAiAutoActiveForCursor()) {
+                    if (safeId.isNotBlank()) {
+                        webView.evaluateJavascript(
+                            "window.__ofoqOnNativeCursorArrived && window.__ofoqOnNativeCursorArrived('$safeId', false);",
+                            null
+                        )
+                    }
+                    hideBrowserAiCursor(force = true)
+                    return@runOnUiThread
+                }
+                val safeNx = nx.coerceIn(0.005f, 0.995f)
+                val safeNy = ny.coerceIn(0.005f, 0.995f)
+                moveBrowserAiCursorTo(
+                    safeNx,
+                    safeNy,
+                    label.ifBlank { "نقر · AI Auto" },
+                    clicking = true,
+                    onArrived = {
+                        if (isFinishing || isDestroyed || !::webView.isInitialized) return@moveBrowserAiCursorTo
+                        val tapped = dispatchWebViewTapAtNormalized(safeNx, safeNy)
+                        if (safeId.isNotBlank()) {
+                            webView.evaluateJavascript(
+                                "window.__ofoqOnNativeCursorArrived && window.__ofoqOnNativeCursorArrived('$safeId', " + (if (tapped) "true" else "false") + ");",
+                                null
+                            )
+                        }
+                    }
                 )
             }
         }
@@ -411,7 +450,7 @@ class BrowserActivity : AppCompatActivity() {
         fun onAiCursorHide() {
             runOnUiThread {
                 isCursorPreviewRunning = false
-                hideBrowserAiCursor()
+                hideBrowserAiCursor(force = false)
             }
         }
 
@@ -419,7 +458,7 @@ class BrowserActivity : AppCompatActivity() {
         fun onAiTimerTick(phase: String, remainingMs: Int, totalMs: Int) {
             runOnUiThread {
                 if (phase == "idle" && !isCursorPreviewRunning) {
-                    hideBrowserAiCursor()
+                    hideBrowserAiCursor(force = false)
                 }
             }
         }
@@ -462,20 +501,19 @@ class BrowserActivity : AppCompatActivity() {
                         showBrowserStatusNotice(
                             "تم استخراج بيانات Pixiv — جاري فتح المعرض..."
                         )
-                        moveBrowserAiCursorToView(fabDownload, "تحديد الهدف · فتح المعرض وتحديد الصور", false)
-                        browserCursorHandler.postDelayed({
-                            if (isFinishing || isDestroyed) return@postDelayed
-                            moveBrowserAiCursorToView(fabDownload, "نقر · فتح المعرض وتحديد الصور", true)
-                            browserCursorHandler.postDelayed({
-                                if (!isCursorPreviewRunning) hideBrowserAiCursor()
+                        moveBrowserAiCursorToView(
+                            fabDownload,
+                            "نقر · فتح المعرض وتحديد الصور",
+                            clicking = true,
+                            onArrived = {
                                 if (!isFinishing && !isDestroyed) {
                                     startOnDemandScanAndOpenGallery(
                                         forceRescan = true,
                                         autoSelectAndOpenOptions = true
                                     )
                                 }
-                            }, 260L)
-                        }, 420L)
+                            }
+                        )
                     } else {
                         hideBrowserAiCursor()
                         showAutoTypingPixivFolderDialog(
@@ -806,21 +844,17 @@ class BrowserActivity : AppCompatActivity() {
         fun onFreeimageNativeTap(nx: Float, ny: Float) {
             runOnUiThread {
                 if (isFinishing || isDestroyed || !::webView.isInitialized) return@runOnUiThread
-                val w = webView.width.toFloat()
-                val h = webView.height.toFloat()
-                if (w <= 4f || h <= 4f) return@runOnUiThread
-                val px = (nx.coerceIn(0.02f, 0.98f) * w)
-                val py = (ny.coerceIn(0.02f, 0.98f) * h)
-                val downTime = SystemClock.uptimeMillis()
-                val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, px, py, 0)
-                val up = MotionEvent.obtain(downTime, downTime + 45L, MotionEvent.ACTION_UP, px, py, 0)
-                try {
-                    webView.dispatchTouchEvent(down)
-                    webView.dispatchTouchEvent(up)
-                } finally {
-                    down.recycle()
-                    up.recycle()
-                }
+                val safeNx = nx.coerceIn(0.005f, 0.995f)
+                val safeNy = ny.coerceIn(0.005f, 0.995f)
+                moveBrowserAiCursorTo(
+                    safeNx,
+                    safeNy,
+                    "نقر · عنصر الصفحة",
+                    clicking = true,
+                    onArrived = {
+                        dispatchWebViewTapAtNormalized(safeNx, safeNy)
+                    }
+                )
             }
         }
 
@@ -875,7 +909,7 @@ class BrowserActivity : AppCompatActivity() {
                             AppSettingsStore.isAiAutoFolderEnabled(this@BrowserActivity)
                         refreshAiAutoUi()
                         refreshImgbbBatchBar(7, 7, "Ofoq Smart Brain: $cleanMessage", true)
-                        if (!isCursorPreviewRunning) hideBrowserAiCursor()
+                        if (!isCursorPreviewRunning) hideBrowserAiCursor(force = false)
                         Toast.makeText(
                             this@BrowserActivity,
                             "تم إنشاء الألبوم الخاص وفتح القائمة ☰ على Freeimage بنجاح.",
@@ -1452,7 +1486,7 @@ class BrowserActivity : AppCompatActivity() {
             put("albumTitle", AppSessionData.pendingFreeimageAlbumTitle)
             put("albumDescription", AppSessionData.pendingFreeimageAlbumDescription)
         }
-        val script = "window.__ofoqFreeimageResume = $resumeState;\n" + """
+        val script = "window.__ofoqFreeimageResume = $resumeState;\n" + smartCursorJsPrelude() + "\n" + """
 (function() {
   try {
     var host = (location.hostname || '').toLowerCase();
@@ -1691,27 +1725,33 @@ class BrowserActivity : AppCompatActivity() {
         state.uploadClickObserved = false;
         smartStatus('checking_upload_button', 'وجد زر الرفع؛ يتحقق من أن الموقع استقبل الضغطة قبل أي إعادة محاولة.');
         send('uploading', { percent: 0, message: 'AI Auto: تم اختيار الصور، وجارٍ بدء رفع الدفعة الجديدة على Freeimage.' });
-        try { button.click(); } catch (e) {}
-        setTimeout(function() {
-          if (state.started || state.uploadClickObserved || state.finalized ||
-              !state.autoUpload || window.__ofoqFreeimageMonitorStop) return;
-          var decision = askSmartBrainDecision('retry_upload_click', {
-            retryCount: uploadRetryCount,
-            selectedCount: selectedFileCount(),
-            buttonVisible: isVisible(button),
-            buttonEnabled: !button.disabled && button.getAttribute('aria-disabled') !== 'true'
-          });
-          if (decision.allow) {
-            state.autoUploadButtonClicked = false;
-            state.uploadClickAttempts += 1;
-            smartStatus('recover_upload_click', decision.message || 'يعيد فحص زر الرفع مرة واحدة.');
-            tryClickUploadButton(attempt);
-          } else {
-            send('failed', {
-              message: decision.message || 'لم نتأكد من بدء الرفع؛ أوقفنا الضغط التلقائي لحماية الدفعة.'
+        var doClickUpload = function() {
+          setTimeout(function() {
+            if (state.started || state.uploadClickObserved || state.finalized ||
+                !state.autoUpload || window.__ofoqFreeimageMonitorStop) return;
+            var decision = askSmartBrainDecision('retry_upload_click', {
+              retryCount: uploadRetryCount,
+              selectedCount: selectedFileCount(),
+              buttonVisible: isVisible(button),
+              buttonEnabled: !button.disabled && button.getAttribute('aria-disabled') !== 'true'
             });
-          }
-        }, 1400);
+            if (decision.allow) {
+              state.autoUploadButtonClicked = false;
+              state.uploadClickAttempts += 1;
+              smartStatus('recover_upload_click', decision.message || 'يعيد فحص زر الرفع مرة واحدة.');
+              tryClickUploadButton(attempt);
+            } else {
+              send('failed', {
+                message: decision.message || 'لم نتأكد من بدء الرفع؛ أوقفنا الضغط التلقائي لحماية الدفعة.'
+              });
+            }
+          }, 1400);
+        };
+        if (window.__ofoqCursorTapElement) {
+          window.__ofoqCursorTapElement(button, 'نقر · بدء الرفع على Freeimage', doClickUpload);
+        } else {
+          doClickUpload();
+        }
         return;
       }
       if (attempt < 18) setTimeout(function() { tryClickUploadButton(attempt + 1); }, 650);
@@ -1775,28 +1815,34 @@ class BrowserActivity : AppCompatActivity() {
         message: 'اكتمل رفع كل الصور. AI Auto يملأ اسم الألبوم ويحاول إنشاءه الآن.'
       });
       setTimeout(function() {
-        try { createButton.click(); } catch (e) {}
-        setTimeout(function() {
-          if (state.albumCreateClickObserved || currentAlbumUrl() || state.finalized) return;
-          var decision = askSmartBrainDecision('retry_album_click', {
-            retryCount: albumRetryCount,
-            uploadedCount: (state.discoveredLinks || []).length,
-            selectedCount: state.expected,
-            albumDetected: !!currentAlbumUrl(),
-            clickObserved: state.albumCreateClickObserved,
-            nameFieldReady: !!(nameField && isVisible(nameField)),
-            buttonVisible: isVisible(createButton),
-            buttonEnabled: !createButton.disabled && createButton.getAttribute('aria-disabled') !== 'true'
-          });
-          if (decision.allow) {
-            state.albumCreateClicked = false;
-            smartStatus('recover_album_click', decision.message || 'يعيد فحص زر إنشاء الألبوم مرة واحدة.');
-            tryCreateAlbum();
-          } else {
-            smartStatus('album_click_paused', decision.message || 'لم يتم تأكيد إرسال أمر إنشاء الألبوم؛ لن يكرر الضغط.');
-          }
-        }, 900);
-      }, 500);
+        var afterCreateClick = function() {
+          setTimeout(function() {
+            if (state.albumCreateClickObserved || currentAlbumUrl() || state.finalized) return;
+            var decision = askSmartBrainDecision('retry_album_click', {
+              retryCount: albumRetryCount,
+              uploadedCount: (state.discoveredLinks || []).length,
+              selectedCount: state.expected,
+              albumDetected: !!currentAlbumUrl(),
+              clickObserved: state.albumCreateClickObserved,
+              nameFieldReady: !!(nameField && isVisible(nameField)),
+              buttonVisible: isVisible(createButton),
+              buttonEnabled: !createButton.disabled && createButton.getAttribute('aria-disabled') !== 'true'
+            });
+            if (decision.allow) {
+              state.albumCreateClicked = false;
+              smartStatus('recover_album_click', decision.message || 'يعيد فحص زر إنشاء الألبوم مرة واحدة.');
+              tryCreateAlbum();
+            } else {
+              smartStatus('album_click_paused', decision.message || 'لم يتم تأكيد إرسال أمر إنشاء الألبوم؛ لن يكرر الضغط.');
+            }
+          }, 900);
+        };
+        if (window.__ofoqCursorTapElement) {
+          window.__ofoqCursorTapElement(createButton, 'نقر · إنشاء الألبوم', afterCreateClick);
+        } else {
+          afterCreateClick();
+        }
+      }, 300);
       return true;
     }
     function removeFileChooserFallback() {
@@ -2140,7 +2186,7 @@ class BrowserActivity : AppCompatActivity() {
             put("privacy", "private")
             put("albumSubmitted", AppSessionData.pendingFreeimageAlbumSubmitted)
         }.toString()
-        val script = "window.__ofoqFreeimageAlbumTask = $taskJson;\n" + """
+        val script = "window.__ofoqFreeimageAlbumTask = $taskJson;\n" + smartCursorJsPrelude() + "\n" + """
 (function() {
   try {
     var host = (location.hostname || '').toLowerCase();
@@ -2210,14 +2256,15 @@ class BrowserActivity : AppCompatActivity() {
     }
     function cursorTo(el, label, clicking) {
       try {
-        if (isAborted() || !el || !window.OfoqBridge || typeof window.OfoqBridge.onAiCursorTarget !== 'function') return { nx: 0.5, ny: 0.5 };
-        var r = el.getBoundingClientRect();
-        var vw = Math.max(1, window.innerWidth || 360);
-        var vh = Math.max(1, window.innerHeight || 640);
-        var nx = Math.max(0.05, Math.min(0.95, (r.left + r.width / 2) / vw));
-        var ny = Math.max(0.05, Math.min(0.95, (r.top + r.height / 2) / vh));
-        window.OfoqBridge.onAiCursorTarget(nx, ny, label, !!clicking);
-        return { nx: nx, ny: ny };
+        if (isAborted() || !el) return { nx: 0.5, ny: 0.5 };
+        if (window.__ofoqElementNormPoint) {
+          var pt = window.__ofoqElementNormPoint(el);
+          if (window.OfoqBridge && typeof window.OfoqBridge.onAiCursorTarget === 'function') {
+            window.OfoqBridge.onAiCursorTarget(pt.nx, pt.ny, label, !!clicking);
+          }
+          return pt;
+        }
+        return { nx: 0.5, ny: 0.5 };
       } catch (e) {
         return { nx: 0.5, ny: 0.5 };
       }
@@ -2231,19 +2278,15 @@ class BrowserActivity : AppCompatActivity() {
     }
     function tapEl(el, label, afterCb) {
       if (!el || isAborted()) return;
-      try { el.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch (e) {}
-      var pos = cursorTo(el, 'تحديد الهدف · ' + label, false);
-      trackTimer(function() {
-        if (isAborted()) return;
-        var pos2 = cursorTo(el, 'نقر · ' + label, true);
-        try {
-          if (window.OfoqBridge && typeof window.OfoqBridge.onFreeimageNativeTap === 'function') {
-            window.OfoqBridge.onFreeimageNativeTap(pos2.nx || pos.nx, pos2.ny || pos.ny);
-          }
-        } catch (e) {}
-        try { el.click(); } catch (e) {}
-        if (typeof afterCb === 'function') trackTimer(afterCb, 380);
-      }, 380);
+      if (window.__ofoqCursorTapElement) {
+        window.__ofoqCursorTapElement(el, 'نقر · ' + label, function() {
+          if (isAborted()) return;
+          if (typeof afterCb === 'function') trackTimer(afterCb, 340);
+        });
+        return;
+      }
+      cursorTo(el, 'نقر · ' + label, true);
+      if (typeof afterCb === 'function') trackTimer(afterCb, 380);
     }
     function setNativeVal(el, val) {
       if (!el) return;
@@ -2542,10 +2585,9 @@ class BrowserActivity : AppCompatActivity() {
 
       // Step 2: Album title
       sendStage('step_2_title', '2. كتابة عنوان الألبوم: ' + albumTitle);
-      cursorTo(titleInput, 'تحديد الهدف · اسم الألبوم', false);
-      trackTimer(function() {
-        cursorTo(titleInput, 'كتابة · ' + albumTitle, true);
-        try { titleInput.focus(); titleInput.click(); } catch (e) {}
+      tapEl(titleInput, 'اسم الألبوم', function() {
+        if (isAborted()) return;
+        try { titleInput.focus(); } catch (e) {}
         setNativeVal(titleInput, albumTitle);
 
         // Step 3: Album description (comma-separated English tags)
@@ -2553,27 +2595,13 @@ class BrowserActivity : AppCompatActivity() {
           var descField = modal.querySelector(
             'textarea[name="form-album-description"],textarea[name*="description"],textarea'
           );
-          if (descField && isVis(descField)) {
-            sendStage('step_3_tags', '3. كتابة الوسوم في وصف الألبوم...');
-            cursorTo(descField, 'تحديد الهدف · وصف الألبوم (الوسوم)', false);
-          }
-          trackTimer(function() {
-            if (descField && isVis(descField)) {
-              cursorTo(descField, 'كتابة الوسوم · ' + (albumTags || 'بدون وسوم'), true);
-              try { descField.focus(); descField.click(); } catch (e) {}
-              if (albumTags) setNativeVal(descField, albumTags);
-            }
-
+          var continuePrivacy = function() {
             // Step 4 & 5: Album privacy -> Private (just me)
             trackTimer(function() {
               var privacySelect = modal.querySelector(
                 'select[name="form-album-privacy"],select[name*="privacy"],select'
               );
-              if (privacySelect && isVis(privacySelect)) {
-                sendStage('step_4_privacy', '4. فتح قائمة خصوصية الألبوم...');
-                cursorTo(privacySelect, 'تحديد الهدف · خصوصية الألبوم', false);
-              }
-              trackTimer(function() {
+              var selectPrivateOption = function() {
                 if (privacySelect) {
                   var options = Array.prototype.slice.call(privacySelect.options || []);
                   var privateOnlyOpt = options.find(function(o) {
@@ -2594,7 +2622,6 @@ class BrowserActivity : AppCompatActivity() {
                     cursorTo(privacySelect, 'اختيار · خاص (أنا فقط)', true);
                   }
                 }
-
                 // Step 6: Save changes
                 trackTimer(function() {
                   var saveBtn = Array.prototype.slice.call(
@@ -2622,12 +2649,29 @@ class BrowserActivity : AppCompatActivity() {
                       }
                     }, 350);
                   });
-                }, 480);
-              }, 420);
-            }, 420);
-          }, 360);
-        }, 420);
-      }, 360);
+                }, 280);
+              };
+              if (privacySelect && isVis(privacySelect)) {
+                sendStage('step_4_privacy', '4. فتح قائمة خصوصية الألبوم...');
+                tapEl(privacySelect, 'خصوصية الألبوم', selectPrivateOption);
+              } else {
+                selectPrivateOption();
+              }
+            }, 220);
+          };
+          if (descField && isVis(descField)) {
+            sendStage('step_3_tags', '3. كتابة الوسوم في وصف الألبوم...');
+            tapEl(descField, 'وصف الألبوم (الوسوم)', function() {
+              if (isAborted()) return;
+              try { descField.focus(); } catch (e) {}
+              if (albumTags) setNativeVal(descField, albumTags);
+              continuePrivacy();
+            });
+          } else {
+            continuePrivacy();
+          }
+        }, 200);
+      });
     }
 
     function startCreateAlbumOnProfileHome(createBtn) {
@@ -2823,12 +2867,19 @@ class BrowserActivity : AppCompatActivity() {
         pbImgbbBatch = findViewById(R.id.pbImgbbBatch)
         btnImgbbBatchCancel = findViewById(R.id.btnImgbbBatchCancel)
         tvBrowserOfflineBanner = findViewById(R.id.tvBrowserOfflineBanner)
+        browserRootFrame = findViewById(R.id.browserRootFrame)
         llBrowserAiCursorWrap = findViewById(R.id.llBrowserAiCursorWrap)
         viewBrowserAiRipple = findViewById(R.id.viewBrowserAiRipple)
         viewBrowserAiReticle = findViewById(R.id.viewBrowserAiReticle)
         viewBrowserAiCursor = findViewById(R.id.viewBrowserAiCursor)
         tvBrowserAiCursorLabel = findViewById(R.id.tvBrowserAiCursorLabel)
+        val cursorDensity = resources.displayMetrics.density
+        viewBrowserAiCursor.pivotX = 4.5f * cursorDensity
+        viewBrowserAiCursor.pivotY = 3.5f * cursorDensity
         setupBrowserConnectivityMonitor()
+        if (isBrowserAiAutoActiveForCursor()) {
+            ensureBrowserAiCursorVisible()
+        }
 
         btnImgbbBatchCancel.setOnClickListener {
             stopAllAiAutoAndSmartBrainAutomations(
@@ -3567,6 +3618,9 @@ class BrowserActivity : AppCompatActivity() {
             resetCurrentTabScanState()
         }
         refreshAiAutoUi()
+        if (isBrowserAiAutoActiveForCursor()) {
+            ensureBrowserAiCursorVisible()
+        }
     }
 
     override fun onPause() {
@@ -3628,13 +3682,192 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
-    private fun hideBrowserAiCursor() {
+    private fun smartCursorJsPrelude(): String = """
+(function() {
+  if (window.__ofoqSmartCursorBridgeReady) return;
+  window.__ofoqSmartCursorBridgeReady = true;
+  window.__ofoqNativeCursorCallbacks = window.__ofoqNativeCursorCallbacks || {};
+  window.__ofoqNativeCursorSeq = window.__ofoqNativeCursorSeq || 0;
+  window.__ofoqOnNativeCursorArrived = function(reqId, tapped) {
+    var cb = window.__ofoqNativeCursorCallbacks[reqId];
+    if (cb) {
+      delete window.__ofoqNativeCursorCallbacks[reqId];
+      try { cb(!!tapped); } catch (e) {}
+    }
+  };
+  window.__ofoqElementNormPoint = function(el) {
+    var vv = window.visualViewport;
+    var vLeft = vv ? (vv.offsetLeft || 0) : 0;
+    var vTop = vv ? (vv.offsetTop || 0) : 0;
+    var vw = Math.max(1, vv && vv.width ? vv.width : (window.innerWidth || 360));
+    var vh = Math.max(1, vv && vv.height ? vv.height : (window.innerHeight || 640));
+    if (!el || !el.getBoundingClientRect) return { nx: 0.5, ny: 0.5, vw: vw, vh: vh, rect: null };
+    var r = el.getBoundingClientRect();
+    var nx = Math.max(0.005, Math.min(0.995, ((r.left + r.width / 2) - vLeft) / vw));
+    var ny = Math.max(0.005, Math.min(0.995, ((r.top + r.height / 2) - vTop) / vh));
+    return { nx: nx, ny: ny, vw: vw, vh: vh, rect: r };
+  };
+  window.__ofoqCursorHoverElement = function(el, label) {
+    if (!el || !window.OfoqBridge || typeof window.OfoqBridge.onAiCursorTarget !== 'function') return null;
+    var pt = window.__ofoqElementNormPoint(el);
+    window.OfoqBridge.onAiCursorTarget(pt.nx, pt.ny, label || 'تحديد الهدف · AI Auto', false);
+    return pt;
+  };
+  window.__ofoqCursorTapElement = function(el, label, doneCb, opts) {
+    if (!el || !el.getBoundingClientRect) {
+      if (typeof doneCb === 'function') doneCb(false);
+      return;
+    }
+    opts = opts || {};
+    var pt0 = window.__ofoqElementNormPoint(el);
+    var scrolled = false;
+    if (pt0.rect) {
+      var vv = window.visualViewport;
+      var vTop = vv ? (vv.offsetTop || 0) : 0;
+      var vLeft = vv ? (vv.offsetLeft || 0) : 0;
+      var relTop = pt0.rect.top - vTop;
+      var relBottom = pt0.rect.bottom - vTop;
+      var relLeft = pt0.rect.left - vLeft;
+      var relRight = pt0.rect.right - vLeft;
+      if (relTop < pt0.vh * 0.08 || relBottom > pt0.vh * 0.90 || relLeft < 2 || relRight > pt0.vw - 2) {
+        try {
+          el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
+          scrolled = true;
+        } catch (e) {}
+      }
+    }
+    var settleMs = scrolled ? 90 : 25;
+    var lastRectKey = '';
+    var startTap = function(tries) {
+      if (!el || !document.body.contains(el)) {
+        if (typeof doneCb === 'function') doneCb(false);
+        return;
+      }
+      var r = el.getBoundingClientRect();
+      var key = Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width) + ',' + Math.round(r.height);
+      if (tries < 2 && lastRectKey && key !== lastRectKey) {
+        lastRectKey = key;
+        setTimeout(function() { startTap(tries + 1); }, 55);
+        return;
+      }
+      lastRectKey = key;
+      var pt = window.__ofoqElementNormPoint(el);
+      var hasNativeTap = !!(window.OfoqBridge && typeof window.OfoqBridge.onAiCursorTapWeb === 'function');
+      if (!hasNativeTap) {
+        try { el.click(); } catch (e) {}
+        if (typeof doneCb === 'function') doneCb(true);
+        return;
+      }
+      var nativeHit = false;
+      var markHit = function() { nativeHit = true; };
+      var evs = ['pointerdown', 'mousedown', 'touchstart', 'click'];
+      evs.forEach(function(ev) { try { el.addEventListener(ev, markHit, { capture: true, once: true, passive: true }); } catch (e) {} });
+      var cleanup = function() {
+        evs.forEach(function(ev) { try { el.removeEventListener(ev, markHit, true); } catch (e) {} });
+      };
+      var reqId = 'cur_' + (++window.__ofoqNativeCursorSeq) + '_' + Date.now();
+      var finished = false;
+      var finish = function(tappedFromNative) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(guardTimer);
+        if (!tappedFromNative) {
+          cleanup();
+          if (typeof doneCb === 'function') doneCb(false);
+          return;
+        }
+        setTimeout(function() {
+          cleanup();
+          if (!nativeHit && !opts.noFallbackClick && el && document.body.contains(el)) {
+            try { el.click(); } catch (e) {}
+          }
+          if (typeof doneCb === 'function') doneCb(true);
+        }, 90);
+      };
+      window.__ofoqNativeCursorCallbacks[reqId] = finish;
+      var guardTimer = setTimeout(function() {
+        delete window.__ofoqNativeCursorCallbacks[reqId];
+        cleanup();
+        if (!finished) {
+          finished = true;
+          if (typeof doneCb === 'function') doneCb(false);
+        }
+      }, 1600);
+      try {
+        window.OfoqBridge.onAiCursorTapWeb(reqId, pt.nx, pt.ny, label || 'نقر · AI Auto');
+      } catch (e) {
+        delete window.__ofoqNativeCursorCallbacks[reqId];
+        clearTimeout(guardTimer);
+        cleanup();
+        if (typeof doneCb === 'function') doneCb(false);
+      }
+    };
+    setTimeout(function() { startTap(0); }, settleMs);
+  };
+})();
+""".trimIndent()
+
+    private fun isBrowserAiAutoActiveForCursor(): Boolean {
+        return AppSettingsStore.isAiAutoCleanEnabled(this) ||
+            AppSettingsStore.isAiAutoFolderEnabled(this) ||
+            AppSessionData.aiAutoTaskRunning ||
+            AppSessionData.browserAiAutoActive ||
+            AppSessionData.pendingFreeimageAutoUpload ||
+            isFreeimageUploadTracking ||
+            AppSessionData.pendingImgbbUploadStarted ||
+            AppSessionData.pendingAiAutoCreateImgBBAlbum
+    }
+
+    private fun ensureBrowserAiCursorVisible(label: String = "جاهز · AI Auto") {
+        if (!::llBrowserAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
+        val parent = if (::browserRootFrame.isInitialized) browserRootFrame else (llBrowserAiCursorWrap.parent as? View ?: return)
+        val anchorAction = {
+            if (!isFinishing && !isDestroyed && ::llBrowserAiCursorWrap.isInitialized) {
+                if (llBrowserAiCursorWrap.visibility != View.VISIBLE || currentBrowserCursorTipX < 0f) {
+                    val pw = parent.width.coerceAtLeast(1).toFloat()
+                    val ph = parent.height.coerceAtLeast(1).toFloat()
+                    val tipX: Float
+                    val tipY: Float
+                    if (::btnAiAutoToggle.isInitialized && btnAiAutoToggle.width > 0 && btnAiAutoToggle.height > 0) {
+                        val rootLoc = IntArray(2)
+                        val btnLoc = IntArray(2)
+                        parent.getLocationOnScreen(rootLoc)
+                        btnAiAutoToggle.getLocationOnScreen(btnLoc)
+                        tipX = (btnLoc[0] - rootLoc[0]) + btnAiAutoToggle.width / 2f
+                        tipY = (btnLoc[1] - rootLoc[1]) + btnAiAutoToggle.height / 2f
+                    } else {
+                        tipX = pw * 0.55f
+                        tipY = ph * 0.72f
+                    }
+                    moveBrowserAiCursorToRootPoint(tipX, tipY, label, clicking = false)
+                } else {
+                    llBrowserAiCursorWrap.bringToFront()
+                    if (::tvBrowserAiCursorLabel.isInitialized) tvBrowserAiCursorLabel.bringToFront()
+                }
+            }
+        }
+        if (parent.width > 0 && parent.height > 0) anchorAction() else parent.post { anchorAction() }
+    }
+
+    private fun hideBrowserAiCursor(force: Boolean = false) {
         isCursorPreviewRunning = false
+        pendingBrowserCursorArrival?.let { browserCursorHandler.removeCallbacks(it) }
+        pendingBrowserCursorArrival = null
+        if (!force && isBrowserAiAutoActiveForCursor()) {
+            ensureBrowserAiCursorVisible()
+            return
+        }
         browserCursorHandler.removeCallbacksAndMessages(null)
         if (::llBrowserAiCursorWrap.isInitialized) {
             llBrowserAiCursorWrap.animate().cancel()
             llBrowserAiCursorWrap.visibility = View.GONE
         }
+        if (::tvBrowserAiCursorLabel.isInitialized) {
+            tvBrowserAiCursorLabel.animate().cancel()
+            tvBrowserAiCursorLabel.visibility = View.GONE
+        }
+        currentBrowserCursorTipX = -1f
+        currentBrowserCursorTipY = -1f
     }
 
     private fun formatSmartCursorLabel(rawLabel: String): CharSequence {
@@ -3687,100 +3920,313 @@ class BrowserActivity : AppCompatActivity() {
             .scaleX(1.55f)
             .scaleY(1.55f)
             .alpha(0f)
-            .setDuration(520L)
+            .setDuration(460L)
             .setInterpolator(DecelerateInterpolator())
             .start()
     }
 
-    private fun moveBrowserAiCursorToView(targetView: View, label: String, clicking: Boolean = false) {
-        if (!::llBrowserAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
-        val parent = llBrowserAiCursorWrap.parent as? View ?: return
-        val parentLoc = IntArray(2)
-        val targetLoc = IntArray(2)
-        parent.getLocationOnScreen(parentLoc)
-        targetView.getLocationOnScreen(targetLoc)
-        val pw = parent.width.coerceAtLeast(1).toFloat()
-        val ph = parent.height.coerceAtLeast(1).toFloat()
-        val nx = (((targetLoc[0] - parentLoc[0]) + targetView.width / 2f) / pw).coerceIn(0.05f, 0.95f)
-        val ny = (((targetLoc[1] - parentLoc[1]) + targetView.height / 2f) / ph).coerceIn(0.05f, 0.95f)
-        moveBrowserAiCursorTo(nx, ny, label, clicking)
+    private fun webNormalizedToRootPoint(nx: Float, ny: Float): Pair<Float, Float> {
+        val root = if (::browserRootFrame.isInitialized) browserRootFrame else (llBrowserAiCursorWrap.parent as? View)
+        if (root == null || !::webView.isInitialized || webView.width <= 0 || webView.height <= 0) {
+            val pw = root?.width?.coerceAtLeast(1)?.toFloat() ?: resources.displayMetrics.widthPixels.toFloat()
+            val ph = root?.height?.coerceAtLeast(1)?.toFloat() ?: resources.displayMetrics.heightPixels.toFloat()
+            return Pair(pw * nx.coerceIn(0.005f, 0.995f), ph * ny.coerceIn(0.005f, 0.995f))
+        }
+        val rootLoc = IntArray(2)
+        val webLoc = IntArray(2)
+        root.getLocationOnScreen(rootLoc)
+        webView.getLocationOnScreen(webLoc)
+        val tipX = (webLoc[0] - rootLoc[0]) + (nx.coerceIn(0.005f, 0.995f) * webView.width)
+        val tipY = (webLoc[1] - rootLoc[1]) + (ny.coerceIn(0.005f, 0.995f) * webView.height)
+        return Pair(tipX, tipY)
     }
 
-    private fun moveBrowserAiCursorTo(nx: Float, ny: Float, label: String, clicking: Boolean = false) {
+    private fun dispatchWebViewTapAtNormalized(nx: Float, ny: Float): Boolean {
+        if (isFinishing || isDestroyed || !::webView.isInitialized) return false
+        val w = webView.width.toFloat()
+        val h = webView.height.toFloat()
+        if (w <= 4f || h <= 4f) return false
+        val px = (nx.coerceIn(0.005f, 0.995f) * w)
+        val py = (ny.coerceIn(0.005f, 0.995f) * h)
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, px, py, 0)
+        val up = MotionEvent.obtain(downTime, downTime + 45L, MotionEvent.ACTION_UP, px, py, 0)
+        return try {
+            webView.dispatchTouchEvent(down)
+            webView.dispatchTouchEvent(up)
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+    }
+
+    private fun positionBrowserCursorLabel(tipX: Float, tipY: Float, pw: Float, ph: Float) {
+        if (!::tvBrowserAiCursorLabel.isInitialized) return
+        val density = resources.displayMetrics.density
+        val cursorSize = 52f * density
+        val ty = tipY - cursorSize / 2f
+        val gap = 6f * density
+        tvBrowserAiCursorLabel.measure(
+            View.MeasureSpec.makeMeasureSpec((pw - 16f * density).toInt().coerceAtLeast(100), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val lw = tvBrowserAiCursorLabel.measuredWidth.toFloat().coerceAtLeast(80f * density)
+        val lh = tvBrowserAiCursorLabel.measuredHeight.toFloat().coerceAtLeast(24f * density)
+        val desiredX = tipX - lw / 2f
+        val lx = desiredX.coerceIn(6f * density, (pw - lw - 6f * density).coerceAtLeast(6f * density))
+        val belowY = ty + cursorSize + gap
+        val aboveY = ty - lh - gap
+        val ly = if (belowY + lh <= ph - 6f * density) belowY else aboveY.coerceAtLeast(6f * density)
+        tvBrowserAiCursorLabel.x = lx
+        tvBrowserAiCursorLabel.y = ly
+        if (tvBrowserAiCursorLabel.visibility != View.VISIBLE) {
+            tvBrowserAiCursorLabel.alpha = 0f
+            tvBrowserAiCursorLabel.visibility = View.VISIBLE
+            tvBrowserAiCursorLabel.animate().alpha(1f).setDuration(120L).start()
+        }
+        tvBrowserAiCursorLabel.bringToFront()
+    }
+
+    private fun moveBrowserAiCursorToRootPoint(
+        tipX: Float,
+        tipY: Float,
+        label: String,
+        clicking: Boolean = false,
+        onArrived: (() -> Unit)? = null
+    ) {
         if (!::llBrowserAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
-        val parent = llBrowserAiCursorWrap.parent as? View ?: return
+        val parent = if (::browserRootFrame.isInitialized) browserRootFrame else (llBrowserAiCursorWrap.parent as? View ?: return)
         val pw = parent.width.coerceAtLeast(1).toFloat()
         val ph = parent.height.coerceAtLeast(1).toFloat()
-        val cw = llBrowserAiCursorWrap.width.takeIf { it > 0 }?.toFloat() ?: (160f * resources.displayMetrics.density)
-        val ch = llBrowserAiCursorWrap.height.takeIf { it > 0 }?.toFloat() ?: (52f * resources.displayMetrics.density)
-        val tx = (pw * nx - 26f * resources.displayMetrics.density).coerceIn(4f, (pw - cw - 4f).coerceAtLeast(4f))
-        val ty = (ph * ny - 26f * resources.displayMetrics.density).coerceIn(4f, (ph - ch - 4f).coerceAtLeast(4f))
+        val density = resources.displayMetrics.density
+        val cursorSize = 52f * density
+        val clampedTipX = tipX.coerceIn(2f, (pw - 2f).coerceAtLeast(2f))
+        val clampedTipY = tipY.coerceIn(2f, (ph - 2f).coerceAtLeast(2f))
+        val tx = clampedTipX - cursorSize / 2f
+        val ty = clampedTipY - cursorSize / 2f
 
+        pendingBrowserCursorArrival?.let { browserCursorHandler.removeCallbacks(it) }
+        pendingBrowserCursorArrival = null
+        llBrowserAiCursorWrap.animate().cancel()
+        viewBrowserAiCursor.pivotX = 4.5f * density
+        viewBrowserAiCursor.pivotY = 3.5f * density
+        viewBrowserAiCursor.setImageResource(R.drawable.ic_smart_cursor)
+        viewBrowserAiReticle.setBackgroundResource(R.drawable.bg_smart_reticle)
         tvBrowserAiCursorLabel.text = formatSmartCursorLabel(label)
-        viewBrowserAiCursor.setImageResource(
-            if (clicking) R.drawable.ic_smart_cursor_active else R.drawable.ic_smart_cursor
-        )
-        viewBrowserAiReticle.setBackgroundResource(
-            if (clicking) R.drawable.bg_smart_reticle_active else R.drawable.bg_smart_reticle
-        )
-        viewBrowserAiReticle.animate()
-            .scaleX(if (clicking) 1.1f else 1.0f)
-            .scaleY(if (clicking) 1.1f else 1.0f)
-            .setDuration(150L)
-            .start()
-        viewBrowserAiCursor.animate()
-            .scaleX(if (clicking) 0.90f else 1.0f)
-            .scaleY(if (clicking) 0.90f else 1.0f)
-            .setDuration(100L)
-            .start()
-        if (clicking) {
-            triggerBrowserCursorRipple()
-            browserCursorHandler.postDelayed({
-                if (!isFinishing && !isDestroyed && ::viewBrowserAiCursor.isInitialized) {
-                    viewBrowserAiCursor.setImageResource(R.drawable.ic_smart_cursor)
-                    viewBrowserAiReticle.setBackgroundResource(R.drawable.bg_smart_reticle)
-                    viewBrowserAiReticle.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150L).start()
-                    viewBrowserAiCursor.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
+        positionBrowserCursorLabel(clampedTipX, clampedTipY, pw, ph)
+        llBrowserAiCursorWrap.bringToFront()
+        if (::tvBrowserAiCursorLabel.isInitialized) tvBrowserAiCursorLabel.bringToFront()
+
+        val performArrival = {
+            if (!isFinishing && !isDestroyed && ::llBrowserAiCursorWrap.isInitialized) {
+                currentBrowserCursorTipX = clampedTipX
+                currentBrowserCursorTipY = clampedTipY
+                if (clicking) {
+                    viewBrowserAiCursor.setImageResource(R.drawable.ic_smart_cursor_active)
+                    viewBrowserAiReticle.setBackgroundResource(R.drawable.bg_smart_reticle_active)
+                    viewBrowserAiReticle.animate().scaleX(1.12f).scaleY(1.12f).setDuration(120L).start()
+                    viewBrowserAiCursor.animate().scaleX(0.88f).scaleY(0.88f).setDuration(85L).start()
+                    triggerBrowserCursorRipple()
+                    val arrivalTask = Runnable {
+                        pendingBrowserCursorArrival = null
+                        if (isFinishing || isDestroyed) return@Runnable
+                        onArrived?.invoke()
+                        browserCursorHandler.postDelayed({
+                            if (!isFinishing && !isDestroyed && ::viewBrowserAiCursor.isInitialized) {
+                                viewBrowserAiCursor.setImageResource(R.drawable.ic_smart_cursor)
+                                viewBrowserAiReticle.setBackgroundResource(R.drawable.bg_smart_reticle)
+                                viewBrowserAiReticle.animate().scaleX(1.0f).scaleY(1.0f).setDuration(130L).start()
+                                viewBrowserAiCursor.animate().scaleX(1.0f).scaleY(1.0f).setDuration(110L).start()
+                            }
+                        }, 160L)
+                    }
+                    pendingBrowserCursorArrival = arrivalTask
+                    browserCursorHandler.postDelayed(arrivalTask, 65L)
+                } else {
+                    onArrived?.invoke()
                 }
-            }, 190L)
+            }
         }
 
-        if (llBrowserAiCursorWrap.visibility != View.VISIBLE) {
+        if (llBrowserAiCursorWrap.visibility != View.VISIBLE || currentBrowserCursorTipX < 0f) {
             llBrowserAiCursorWrap.x = tx
             llBrowserAiCursorWrap.y = ty
             llBrowserAiCursorWrap.alpha = 0f
             llBrowserAiCursorWrap.visibility = View.VISIBLE
-            llBrowserAiCursorWrap.animate().alpha(1f).setDuration(160L).start()
-        } else {
+            llBrowserAiCursorWrap.bringToFront()
+            if (::tvBrowserAiCursorLabel.isInitialized) tvBrowserAiCursorLabel.bringToFront()
             llBrowserAiCursorWrap.animate()
-                .x(tx)
-                .y(ty)
-                .setDuration(340L)
-                .setInterpolator(DecelerateInterpolator())
+                .alpha(1f)
+                .setDuration(140L)
+                .withEndAction { performArrival() }
                 .start()
+        } else {
+            val dist = Math.hypot((clampedTipX - currentBrowserCursorTipX).toDouble(), (clampedTipY - currentBrowserCursorTipY).toDouble()).toFloat()
+            val durationMs = if (dist < 4f) 0L else (180L + (dist / density * 0.45f).toLong()).coerceIn(180L, 380L)
+            if (durationMs == 0L) {
+                llBrowserAiCursorWrap.x = tx
+                llBrowserAiCursorWrap.y = ty
+                performArrival()
+            } else {
+                llBrowserAiCursorWrap.animate()
+                    .x(tx)
+                    .y(ty)
+                    .setDuration(durationMs)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction { performArrival() }
+                    .start()
+            }
         }
+    }
+
+    private fun moveBrowserAiCursorToView(
+        targetView: View,
+        label: String,
+        clicking: Boolean = false,
+        onArrived: (() -> Unit)? = null
+    ) {
+        if (!::llBrowserAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
+        val parent = if (::browserRootFrame.isInitialized) browserRootFrame else (llBrowserAiCursorWrap.parent as? View ?: return)
+        val parentLoc = IntArray(2)
+        val targetLoc = IntArray(2)
+        parent.getLocationOnScreen(parentLoc)
+        targetView.getLocationOnScreen(targetLoc)
+        val tipX = (targetLoc[0] - parentLoc[0]) + targetView.width / 2f
+        val tipY = (targetLoc[1] - parentLoc[1]) + targetView.height / 2f
+        moveBrowserAiCursorToRootPoint(tipX, tipY, label, clicking, onArrived)
+    }
+
+    private fun moveBrowserAiCursorTo(
+        nx: Float,
+        ny: Float,
+        label: String,
+        clicking: Boolean = false,
+        onArrived: (() -> Unit)? = null
+    ) {
+        if (!::llBrowserAiCursorWrap.isInitialized || isFinishing || isDestroyed) return
+        val (tipX, tipY) = webNormalizedToRootPoint(nx, ny)
+        moveBrowserAiCursorToRootPoint(tipX, tipY, label, clicking, onArrived)
+    }
+
+    private fun clickViewWithWindowCursor(
+        window: Window?,
+        targetView: View?,
+        label: String,
+        onAfterClick: (() -> Unit)? = null
+    ) {
+        if (targetView == null || isFinishing || isDestroyed) {
+            onAfterClick?.invoke()
+            return
+        }
+        val decor = window?.decorView as? FrameLayout
+        if (decor == null) {
+            targetView.performClick()
+            onAfterClick?.invoke()
+            return
+        }
+        val density = resources.displayMetrics.density
+        val cursorSize = (52f * density).toInt()
+        val tag = "ofoq_dialog_smart_cursor"
+        var overlay = decor.findViewWithTag<FrameLayout>(tag)
+        if (overlay == null) {
+            overlay = FrameLayout(this).apply {
+                this.tag = tag
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                clipChildren = false
+                clipToPadding = false
+                isClickable = false
+                isFocusable = false
+                elevation = 96f * density
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
+            val arrow = ImageView(this).apply {
+                tag = "arrow"
+                setImageResource(R.drawable.ic_smart_cursor)
+                pivotX = 4.5f * density
+                pivotY = 3.5f * density
+            }
+            val arrowLp = FrameLayout.LayoutParams((26f * density).toInt(), (26f * density).toInt()).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                leftMargin = (21.5f * density).toInt()
+                topMargin = (22.5f * density).toInt()
+            }
+            val reticle = View(this).apply {
+                tag = "reticle"
+                setBackgroundResource(R.drawable.bg_smart_reticle)
+            }
+            val reticleLp = FrameLayout.LayoutParams((36f * density).toInt(), (36f * density).toInt(), Gravity.CENTER)
+            overlay.addView(reticle, reticleLp)
+            overlay.addView(arrow, arrowLp)
+            val lp = FrameLayout.LayoutParams(cursorSize, cursorSize, Gravity.TOP or Gravity.LEFT)
+            decor.addView(overlay, lp)
+            overlay.x = (decor.width * 0.5f - cursorSize / 2f).coerceAtLeast(0f)
+            overlay.y = (decor.height * 0.72f - cursorSize / 2f).coerceAtLeast(0f)
+        }
+        overlay.bringToFront()
+        val decorLoc = IntArray(2)
+        val targetLoc = IntArray(2)
+        decor.getLocationOnScreen(decorLoc)
+        targetView.getLocationOnScreen(targetLoc)
+        val tx = (targetLoc[0] - decorLoc[0]) + targetView.width / 2f - cursorSize / 2f
+        val ty = (targetLoc[1] - decorLoc[1]) + targetView.height / 2f - cursorSize / 2f
+        val arrowImg = overlay.findViewWithTag<ImageView>("arrow")
+        val reticleView = overlay.findViewWithTag<View>("reticle")
+        overlay.animate().cancel()
+        overlay.animate()
+            .x(tx)
+            .y(ty)
+            .setDuration(260L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                arrowImg?.setImageResource(R.drawable.ic_smart_cursor_active)
+                reticleView?.setBackgroundResource(R.drawable.bg_smart_reticle_active)
+                arrowImg?.animate()?.scaleX(0.88f)?.scaleY(0.88f)?.setDuration(80L)?.start()
+                overlay.postDelayed({
+                    if (!isFinishing && !isDestroyed) {
+                        targetView.performClick()
+                        onAfterClick?.invoke()
+                        arrowImg?.setImageResource(R.drawable.ic_smart_cursor)
+                        reticleView?.setBackgroundResource(R.drawable.bg_smart_reticle)
+                        arrowImg?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(100L)?.start()
+                    }
+                }, 80L)
+            }
+            .start()
     }
 
     private fun runSmartCursorPreviewTour() {
         browserCursorHandler.removeCallbacksAndMessages(null)
         isCursorPreviewRunning = true
         Toast.makeText(this, "جاري معاينة حركة الماوس الذكي...", Toast.LENGTH_SHORT).show()
-        moveBrowserAiCursorTo(0.18f, 0.22f, "تحديد الهدف · فحص عناصر الصفحة", false)
-        browserCursorHandler.postDelayed({
-            moveBrowserAiCursorTo(0.55f, 0.48f, "اختيار · تحليل الصور والمنشور", false)
-        }, 700L)
-        browserCursorHandler.postDelayed({
-            moveBrowserAiCursorTo(0.55f, 0.48f, "نقر · فتح هدف التحديد", true)
-        }, 1250L)
-        browserCursorHandler.postDelayed({
-            moveBrowserAiCursorToView(btnAiAutoToggle, "تحديد الهدف · زر تلقائي AI", false)
-        }, 1900L)
-        browserCursorHandler.postDelayed({
-            moveBrowserAiCursorToView(fabDownload, "نقر · فتح المعرض وتحديد الصور", true)
-        }, 2500L)
-        browserCursorHandler.postDelayed({
-            hideBrowserAiCursor()
-        }, 3400L)
+        moveBrowserAiCursorTo(0.18f, 0.22f, "تحديد الهدف · فحص عناصر الصفحة", false) {
+            browserCursorHandler.postDelayed({
+                if (!isCursorPreviewRunning) return@postDelayed
+                moveBrowserAiCursorTo(0.55f, 0.48f, "اختيار · تحليل الصور والمنشور", false) {
+                    browserCursorHandler.postDelayed({
+                        if (!isCursorPreviewRunning) return@postDelayed
+                        moveBrowserAiCursorTo(0.55f, 0.48f, "نقر · فتح هدف التحديد", true) {
+                            browserCursorHandler.postDelayed({
+                                if (!isCursorPreviewRunning) return@postDelayed
+                                moveBrowserAiCursorToView(btnAiAutoToggle, "تحديد الهدف · زر تلقائي AI", false) {
+                                    browserCursorHandler.postDelayed({
+                                        if (!isCursorPreviewRunning) return@postDelayed
+                                        moveBrowserAiCursorToView(fabDownload, "نقر · فتح المعرض وتحديد الصور", true) {
+                                            browserCursorHandler.postDelayed({
+                                                isCursorPreviewRunning = false
+                                                hideBrowserAiCursor(force = false)
+                                            }, 700L)
+                                        }
+                                    }, 320L)
+                                }
+                            }, 320L)
+                        }
+                    }, 300L)
+                }
+            }, 320L)
+        }
     }
 
     private fun stopAllAiAutoAndSmartBrainAutomations(
@@ -3807,7 +4253,7 @@ class BrowserActivity : AppCompatActivity() {
         AppSessionData.galleryAiAutoActive = false
         AppSessionData.browserAiAutoActive =
             !disableAllModes && AppSettingsStore.isAiAutoCleanEnabled(this)
-        hideBrowserAiCursor()
+        hideBrowserAiCursor(force = disableAllModes || !isBrowserAiAutoActiveForCursor())
         if (!keepTopBarError && ::llImgbbBatchProgress.isInitialized) {
             llImgbbBatchProgress.visibility = View.GONE
         }
@@ -3816,6 +4262,7 @@ class BrowserActivity : AppCompatActivity() {
                 "window.__ofoqAiAutoEnabled = false; window.__ofoqAiRunning = false; window.__ofoqAiAwaitingPageLoad = false; " +
                     "window.__ofoqFreeimageAlbumFlowRunning = false; window.__ofoqFreeimageAlbumAborted = true; window.__ofoqFreeimageMonitorStop = true; " +
                     "window.__ofoqImgbbUploadRunning = false; window.__ofoqImgbbAlbumRunning = false; " +
+                    "if (window.__ofoqNativeCursorCallbacks) { Object.keys(window.__ofoqNativeCursorCallbacks).forEach(function(k){ try { window.__ofoqNativeCursorCallbacks[k](false); } catch(e){} }); window.__ofoqNativeCursorCallbacks = {}; } " +
                     "if (window.__ofoqFreeimageAlbumTimers && Array.isArray(window.__ofoqFreeimageAlbumTimers)) { " +
                     "window.__ofoqFreeimageAlbumTimers.forEach(function(id){ try { clearTimeout(id); clearInterval(id); } catch(e){} }); " +
                     "window.__ofoqFreeimageAlbumTimers = []; } " +
@@ -3842,6 +4289,7 @@ class BrowserActivity : AppCompatActivity() {
         }
         AppSettingsStore.setAiAutoCleanEnabled(this, true)
         refreshAiAutoUi()
+        ensureBrowserAiCursorVisible("جاهز · AI Auto")
         val fullChain = AppSettingsStore.isAiAutoFolderEnabled(this) &&
             AppSettingsStore.isAiAutoImgbbEnabled(this)
         Toast.makeText(
@@ -3980,6 +4428,7 @@ class BrowserActivity : AppCompatActivity() {
                 AppSettingsStore.setAiAutoImgbbEnabled(this, true)
                 AppSettingsStore.setAiAutoMode(this, "create_folder")
                 refreshAiAutoUi()
+                ensureBrowserAiCursorVisible("جاهز · AI Auto")
                 dialog.dismiss()
                 val currentUrl = webView.url.orEmpty()
                 val isPixivArtwork = currentUrl.contains("pixiv.net", ignoreCase = true) &&
@@ -4395,7 +4844,7 @@ class BrowserActivity : AppCompatActivity() {
         }
 
         AppSessionData.resetPendingImgbbAutomation()
-        hideBrowserAiCursor()
+        hideBrowserAiCursor(force = false)
         refreshImgbbBatchBar(done, total, completionText, true)
         Toast.makeText(this, completionText, Toast.LENGTH_LONG).show()
         autoTypeHandler.postDelayed({
@@ -4431,7 +4880,7 @@ class BrowserActivity : AppCompatActivity() {
             put("existingImageKeys", JSONArray(AppSessionData.pendingImgbbExistingImageKeys))
             put("imageUrls", JSONArray(AppSessionData.pendingImgbbImageUrls.take(6)))
         }.toString()
-        val script = "window.__ofoqImgbbAlbumTask = " + taskJson + ";\n" + """
+        val script = "window.__ofoqImgbbAlbumTask = " + taskJson + ";\n" + smartCursorJsPrelude() + "\n" + """
 (function() {
   try {
     var task = window.__ofoqImgbbAlbumTask;
@@ -4456,41 +4905,12 @@ class BrowserActivity : AppCompatActivity() {
     }
     injectRtlBarFix();
 
-    function ensureCursor() {
-      var cur = document.getElementById('__ofoq_human_cursor');
-      if (cur) return cur;
-      cur = document.createElement('div');
-      cur.id = '__ofoq_human_cursor';
-      cur.style.cssText = 'position:fixed;left:0;top:0;width:22px;height:22px;margin-left:-11px;margin-top:-11px;border-radius:999px;background:rgba(56,189,248,0.9);border:2px solid #0B0F19;box-shadow:0 0 0 6px rgba(56,189,248,0.28);pointer-events:none;z-index:2147483647;transition:transform 0.08s ease,opacity 0.16s ease;opacity:0;';
-      (document.body || document.documentElement).appendChild(cur);
-      return cur;
-    }
-
     function hideCursor() {
-      var cur = document.getElementById('__ofoq_human_cursor');
-      if (cur) cur.style.opacity = '0';
-    }
-
-    function realTap(el) {
-      if (!el) return;
-      var r = el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0, top: 0, width: 24, height: 24 };
-      var cx = Math.round(r.left + r.width / 2);
-      var cy = Math.round(r.top + r.height / 2);
-      var opts = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 1 };
       try {
-        if (typeof window.PointerEvent === 'function') {
-          el.dispatchEvent(new PointerEvent('pointerover', opts));
-          el.dispatchEvent(new PointerEvent('pointerdown', opts));
+        if (window.OfoqBridge && typeof window.OfoqBridge.onAiCursorHide === 'function') {
+          window.OfoqBridge.onAiCursorHide();
         }
-        el.dispatchEvent(new MouseEvent('mouseover', opts));
-        el.dispatchEvent(new MouseEvent('mousedown', opts));
-        if (typeof el.focus === 'function') el.focus();
-        if (typeof window.PointerEvent === 'function') {
-          el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 0 }));
-        }
-        el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 0 }));
       } catch (e) {}
-      if (typeof el.click === 'function') el.click();
     }
 
     function humanMoveAndTap(el, doneCb) {
@@ -4498,47 +4918,13 @@ class BrowserActivity : AppCompatActivity() {
         if (typeof doneCb === 'function') doneCb();
         return;
       }
-      try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
-      var cur = ensureCursor();
-      var rect = el.getBoundingClientRect();
-      var tx = Math.round(rect.left + rect.width / 2);
-      var ty = Math.round(rect.top + rect.height / 2);
-      var sx = typeof window.__ofoqCursorX === 'number' ? window.__ofoqCursorX : Math.round((window.innerWidth || 360) * 0.5);
-      var sy = typeof window.__ofoqCursorY === 'number' ? window.__ofoqCursorY : Math.round((window.innerHeight || 640) * 0.78);
-      var dx = tx - sx;
-      var dy = ty - sy;
-      var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      var arc = Math.min(32, Math.max(8, dist * 0.12));
-      var cpx = (sx + tx) / 2 + (-dy / dist) * arc;
-      var cpy = (sy + ty) / 2 + (dx / dist) * arc;
-      var steps = 7;
-      var step = 0;
-      cur.style.opacity = '1';
-      function tick() {
-        step++;
-        var p = step / steps;
-        var eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-        var inv = 1 - eased;
-        var x = Math.round(inv * inv * sx + 2 * inv * eased * cpx + eased * eased * tx);
-        var y = Math.round(inv * inv * sy + 2 * inv * eased * cpy + eased * eased * ty);
-        window.__ofoqCursorX = x;
-        window.__ofoqCursorY = y;
-        cur.style.left = x + 'px';
-        cur.style.top = y + 'px';
-        if (step < steps) {
-          setTimeout(tick, 24);
-        } else {
-          cur.style.transform = 'scale(0.75)';
-          cur.style.background = 'rgba(16,185,129,0.95)';
-          setTimeout(function() {
-            realTap(el);
-            cur.style.transform = 'scale(1)';
-            cur.style.background = 'rgba(56,189,248,0.9)';
-            if (typeof doneCb === 'function') doneCb();
-          }, 110);
-        }
+      if (window.__ofoqCursorTapElement) {
+        window.__ofoqCursorTapElement(el, 'نقر · ImgBB', function() {
+          if (typeof doneCb === 'function') doneCb();
+        });
+        return;
       }
-      tick();
+      if (typeof doneCb === 'function') doneCb();
     }
 
     function setNativeValue(el, val) {
@@ -5061,7 +5447,7 @@ class BrowserActivity : AppCompatActivity() {
     private fun injectImgbbAutoUploadScript() {
         val total = AppSessionData.pendingImgbbBatchTotal.coerceAtLeast(AppSessionData.pendingImgbbBatchUris.size)
         if (total <= 0) return
-        val script = "window.__ofoqImgbbBatchTotal = " + total + ";\n" + """
+        val script = "window.__ofoqImgbbBatchTotal = " + total + ";\n" + smartCursorJsPrelude() + "\n" + """
 (function() {
   try {
     var total = Number(window.__ofoqImgbbBatchTotal || 0);
@@ -5134,19 +5520,12 @@ class BrowserActivity : AppCompatActivity() {
       return keys;
     }
 
-    function ensureCursor() {
-      var cur = document.getElementById('__ofoq_human_cursor');
-      if (cur) return cur;
-      cur = document.createElement('div');
-      cur.id = '__ofoq_human_cursor';
-      cur.style.cssText = 'position:fixed;left:0;top:0;width:22px;height:22px;margin-left:-11px;margin-top:-11px;border-radius:999px;background:rgba(56,189,248,0.9);border:2px solid #0B0F19;box-shadow:0 0 0 6px rgba(56,189,248,0.28);pointer-events:none;z-index:2147483647;transition:transform 0.08s ease,opacity 0.16s ease;opacity:0;';
-      (document.body || document.documentElement).appendChild(cur);
-      return cur;
-    }
-
     function hideCursor() {
-      var cur = document.getElementById('__ofoq_human_cursor');
-      if (cur) cur.style.opacity = '0';
+      try {
+        if (window.OfoqBridge && typeof window.OfoqBridge.onAiCursorHide === 'function') {
+          window.OfoqBridge.onAiCursorHide();
+        }
+      } catch (e) {}
     }
 
     function humanMoveAndTap(el, doneCb) {
@@ -5154,44 +5533,13 @@ class BrowserActivity : AppCompatActivity() {
         if (typeof doneCb === 'function') doneCb();
         return;
       }
-      var cur = ensureCursor();
-      var r = el.getBoundingClientRect ? el.getBoundingClientRect() : { left:160, top:240, width:24, height:24 };
-      var tx = Math.round(r.left + r.width / 2);
-      var ty = Math.round(r.top + r.height / 2);
-      var sx = typeof window.__ofoqCursorX === 'number' ? window.__ofoqCursorX : Math.round((window.innerWidth || 360) * 0.5);
-      var sy = typeof window.__ofoqCursorY === 'number' ? window.__ofoqCursorY : Math.round((window.innerHeight || 640) * 0.78);
-      var steps = 6;
-      var step = 0;
-      cur.style.opacity = '1';
-      function tick() {
-        step++;
-        var p = step / steps;
-        var eased = p < 0.5 ? 4*p*p*p : 1 - Math.pow(-2*p + 2, 3)/2;
-        cur.style.left = Math.round(sx + (tx - sx) * eased) + 'px';
-        cur.style.top = Math.round(sy + (ty - sy) * eased) + 'px';
-        if (step < steps) {
-          setTimeout(tick, 24);
-        } else {
-          cur.style.transform = 'scale(0.75)';
-          cur.style.background = 'rgba(16,185,129,0.95)';
-          setTimeout(function() {
-            try {
-              var opts = { bubbles:true, cancelable:true, clientX:tx, clientY:ty, button:0, buttons:1 };
-              if (typeof window.PointerEvent === 'function') {
-                el.dispatchEvent(new PointerEvent('pointerdown', opts));
-                el.dispatchEvent(new PointerEvent('pointerup', { bubbles:true, cancelable:true, clientX:tx, clientY:ty, button:0, buttons:0 }));
-              }
-              el.dispatchEvent(new MouseEvent('mousedown', opts));
-              el.dispatchEvent(new MouseEvent('mouseup', { bubbles:true, cancelable:true, clientX:tx, clientY:ty, button:0, buttons:0 }));
-            } catch (e) {}
-            if (typeof el.click === 'function') el.click();
-            cur.style.transform = 'scale(1)';
-            cur.style.background = 'rgba(56,189,248,0.9)';
-            if (typeof doneCb === 'function') doneCb();
-          }, 110);
-        }
+      if (window.__ofoqCursorTapElement) {
+        window.__ofoqCursorTapElement(el, 'نقر · رفع ImgBB', function() {
+          if (typeof doneCb === 'function') doneCb();
+        });
+        return;
       }
-      tick();
+      if (typeof doneCb === 'function') doneCb();
     }
 
     function findFileInput() {
@@ -5678,7 +6026,11 @@ class BrowserActivity : AppCompatActivity() {
                     autoTypeHandler.postDelayed({
                         if (!userEdited && alert.isShowing) {
                             val posBtn = alert.getButton(AlertDialog.BUTTON_POSITIVE)
-                            if (posBtn != null) posBtn.performClick() else performSaveAndOpen()
+                            if (posBtn != null) {
+                                clickViewWithWindowCursor(alert.window, posBtn, "نقر · إنشاء المجلد")
+                            } else {
+                                performSaveAndOpen()
+                            }
                         }
                     }, 360L)
                 }
@@ -5717,25 +6069,7 @@ class BrowserActivity : AppCompatActivity() {
                                 if (!userEdited && alert.isShowing) {
                                     val posBtn = alert.getButton(AlertDialog.BUTTON_POSITIVE)
                                     if (posBtn != null) {
-                                        posBtn.isPressed = true
-                                        posBtn.animate()
-                                            .scaleX(0.94f)
-                                            .scaleY(0.94f)
-                                            .setDuration(110L)
-                                            .withEndAction {
-                                                posBtn.animate()
-                                                    .scaleX(1f)
-                                                    .scaleY(1f)
-                                                    .setDuration(90L)
-                                                    .withEndAction {
-                                                        posBtn.isPressed = false
-                                                        if (!userEdited && alert.isShowing) {
-                                                            posBtn.performClick()
-                                                        }
-                                                    }
-                                                    .start()
-                                            }
-                                            .start()
+                                        clickViewWithWindowCursor(alert.window, posBtn, "نقر · إنشاء المجلد")
                                     } else {
                                         performSaveAndOpen()
                                     }
@@ -5870,7 +6204,7 @@ class BrowserActivity : AppCompatActivity() {
         ) return
         val deleteDelayMs = AppSettingsStore.getAiDeleteDelayMs(this)
 
-        val js = """
+        val js = smartCursorJsPrelude() + "\n" + """
 window.__ofoqNativePageLoading = false;
 window.__ofoqAiPageDirection = 'off';
 window.__ofoqAiDeleteDelayMs = $deleteDelayMs;
@@ -5900,18 +6234,12 @@ window.__ofoqAiPageDelayMs = 2200;
   function notifyNativeCursor(el, label, clicking) {
     try {
       if (!window.OfoqBridge || typeof window.OfoqBridge.onAiCursorTarget !== 'function') return;
-      var vw = Math.max(1, window.innerWidth || 360);
-      var vh = Math.max(1, window.innerHeight || 640);
-      var nx = 0.5;
-      var ny = 0.45;
-      if (el && el.getBoundingClientRect) {
-        var r = el.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          nx = (r.left + r.width / 2) / vw;
-          ny = (r.top + r.height / 2) / vh;
-        }
+      if (el && window.__ofoqElementNormPoint) {
+        var pt = window.__ofoqElementNormPoint(el);
+        window.OfoqBridge.onAiCursorTarget(pt.nx, pt.ny, label || 'AI Auto', !!clicking);
+        return;
       }
-      window.OfoqBridge.onAiCursorTarget(nx, ny, label || 'AI Auto', !!clicking);
+      window.OfoqBridge.onAiCursorTarget(0.5, 0.45, label || 'AI Auto', !!clicking);
     } catch (e) {}
   }
 
@@ -6599,106 +6927,22 @@ window.__ofoqAiPageDelayMs = 2200;
     tickScroll();
   }
 
-  function ensureHumanCursor() {
-    var cur = document.getElementById('__ofoq_human_cursor');
-    if (cur) return cur;
-    cur = document.createElement('div');
-    cur.id = '__ofoq_human_cursor';
-    cur.style.cssText =
-      'position:fixed;left:0;top:0;width:22px;height:22px;margin-left:-11px;margin-top:-11px;' +
-      'border-radius:999px;background:rgba(56,189,248,0.88);border:2px solid #0B0F19;' +
-      'box-shadow:0 0 0 6px rgba(56,189,248,0.28);pointer-events:none;z-index:2147483647;' +
-      'transition:transform 0.08s ease,opacity 0.16s ease;opacity:0;';
-    (document.body || document.documentElement).appendChild(cur);
-    return cur;
-  }
-
   function hideHumanCursor() {
-    var cur = document.getElementById('__ofoq_human_cursor');
-    if (cur) cur.style.opacity = '0';
     hideNativeCursor();
   }
 
-  function dispatchRealTap(el) {
-    var rect = el && el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0, top: 0, width: 24, height: 24 };
-    var cx = Math.round(rect.left + rect.width / 2);
-    var cy = Math.round(rect.top + rect.height / 2);
-    var opts = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 1 };
-    try {
-      if (typeof window.PointerEvent === 'function') {
-        el.dispatchEvent(new PointerEvent('pointerover', opts));
-        el.dispatchEvent(new PointerEvent('pointermove', opts));
-        el.dispatchEvent(new PointerEvent('pointerdown', opts));
-      }
-      el.dispatchEvent(new MouseEvent('mouseover', opts));
-      el.dispatchEvent(new MouseEvent('mousedown', opts));
-      if (typeof el.focus === 'function') el.focus();
-      if (typeof window.PointerEvent === 'function') {
-        el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 0 }));
-      }
-      el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 0 }));
-    } catch (e) {}
-    if (typeof el.click === 'function') {
-      el.click();
-    } else {
-      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 0 }));
-    }
-  }
-
   function humanMoveAndTap(el, doneCb) {
-    if (!el || !el.getBoundingClientRect) {
+    if (!el || !el.getBoundingClientRect || !window.__ofoqAiAutoEnabled) {
       if (typeof doneCb === 'function') doneCb();
       return;
     }
-    notifyNativeCursor(el, 'توجيه · الاقتراب من زر الإزالة', false);
-    var cur = ensureHumanCursor();
-    var rect = el.getBoundingClientRect();
-    var tx = Math.round(rect.left + rect.width / 2);
-    var ty = Math.round(rect.top + rect.height / 2);
-    var sx = typeof window.__ofoqCursorX === 'number' ? window.__ofoqCursorX : Math.round((window.innerWidth || 360) * 0.5);
-    var sy = typeof window.__ofoqCursorY === 'number' ? window.__ofoqCursorY : Math.round((window.innerHeight || 640) * 0.78);
-    var dx = tx - sx;
-    var dy = ty - sy;
-    var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-    var arc = Math.min(34, Math.max(8, dist * 0.12));
-    var cpx = (sx + tx) / 2 + (-dy / dist) * arc;
-    var cpy = (sy + ty) / 2 + (dx / dist) * arc;
-    var steps = 8;
-    var step = 0;
-    cur.style.opacity = '1';
-
-    function tickMove() {
-      if (!window.__ofoqAiAutoEnabled) {
-        hideHumanCursor();
-        return;
-      }
-      step++;
-      var p = step / steps;
-      var eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-      var inv = 1 - eased;
-      var x = Math.round(inv * inv * sx + 2 * inv * eased * cpx + eased * eased * tx);
-      var y = Math.round(inv * inv * sy + 2 * inv * eased * cpy + eased * eased * ty);
-      window.__ofoqCursorX = x;
-      window.__ofoqCursorY = y;
-      cur.style.left = x + 'px';
-      cur.style.top = y + 'px';
-      if (step < steps) {
-        setTimeout(tickMove, 24);
-      } else {
-        notifyNativeCursor(el, 'نقر · إزالة القلب عن عمل محذوف', true);
-        cur.style.transform = 'scale(0.75)';
-        cur.style.background = 'rgba(16,185,129,0.95)';
-        cur.style.boxShadow = '0 0 0 12px rgba(16,185,129,0.28)';
-        setTimeout(function() {
-          dispatchRealTap(el);
-          cur.style.transform = 'scale(1)';
-          cur.style.background = 'rgba(56,189,248,0.88)';
-          cur.style.boxShadow = '0 0 0 6px rgba(56,189,248,0.28)';
-          if (typeof doneCb === 'function') doneCb();
-        }, 120);
-      }
+    if (window.__ofoqCursorTapElement) {
+      window.__ofoqCursorTapElement(el, 'نقر · إزالة القلب عن عمل محذوف', function() {
+        if (typeof doneCb === 'function') doneCb();
+      });
+      return;
     }
-    tickMove();
+    if (typeof doneCb === 'function') doneCb();
   }
 
   function runDeleteQueue(queue) {
@@ -6746,11 +6990,6 @@ window.__ofoqAiPageDelayMs = 2200;
           humanMoveAndTap(entry.button, function() {
             if (entry.button.dataset) entry.button.dataset.ofoqAiClicked = '1';
             domCleaned++;
-            setTimeout(function() {
-              if (window.__ofoqAiAutoEnabled && entry.button && document.body.contains(entry.button) && entry.button.getAttribute('aria-pressed') === 'true') {
-                try { dispatchRealTap(entry.button); } catch (e) {}
-              }
-            }, 220);
             if (window.OfoqBridge && typeof window.OfoqBridge.onAiDeletedCleaned === 'function') {
               window.OfoqBridge.onAiDeletedCleaned(1, entry.label || '削除済み');
             }
@@ -7180,6 +7419,12 @@ window.__ofoqAiPageDelayMs = 2200;
         webView.onResume()
         webView.resumeTimers()
         webView.bringToFront()
+        if (isBrowserAiAutoActiveForCursor()) {
+            ensureBrowserAiCursorVisible()
+        } else if (::llBrowserAiCursorWrap.isInitialized && llBrowserAiCursorWrap.visibility == View.VISIBLE) {
+            llBrowserAiCursorWrap.bringToFront()
+            if (::tvBrowserAiCursorLabel.isInitialized) tvBrowserAiCursorLabel.bringToFront()
+        }
 
         val loadSeq = ++navigationSeq
         val targetSiteKey = tabSiteKey(target.url)

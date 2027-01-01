@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/browserRootFrame"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121318"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+<LinearLayout
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#121318"
@@ -211,68 +219,7 @@
 
         <!-- AI Auto pill is now docked inside the bottom toolbar matching Web -->
 
-        <!-- Floating smart AI cursor overlay (non-blocking) -->
-        <LinearLayout
-            android:id="@+id/llBrowserAiCursorWrap"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:clickable="false"
-            android:elevation="24dp"
-            android:focusable="false"
-            android:gravity="top"
-            android:importantForAccessibility="noHideDescendants"
-            android:orientation="horizontal"
-            android:visibility="gone">
-
-            <FrameLayout
-                android:layout_width="52dp"
-                android:layout_height="52dp"
-                android:clickable="false"
-                android:focusable="false">
-
-                <View
-                    android:id="@+id/viewBrowserAiRipple"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_gravity="center"
-                    android:alpha="0"
-                    android:background="@drawable/bg_smart_ripple" />
-
-                <View
-                    android:id="@+id/viewBrowserAiReticle"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/bg_smart_reticle" />
-
-                <ImageView
-                    android:id="@+id/viewBrowserAiCursor"
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_gravity="center"
-                    android:contentDescription="مؤشر AI Auto"
-                    android:src="@drawable/ic_smart_cursor" />
-            </FrameLayout>
-
-            <TextView
-                android:id="@+id/tvBrowserAiCursorLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="2dp"
-                android:layout_marginTop="24dp"
-                android:background="@drawable/bg_smart_cursor_label"
-                android:elevation="4dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="240dp"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="6dp"
-                android:text="تحديد الهدف · AI Auto"
-                android:textColor="#F4F4F5"
-                android:textDirection="rtl"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+        <!-- Smart AI cursor moved to browserRootFrame so it floats above all bars, tabs, and WebView -->
 
     </FrameLayout>
 
@@ -494,3 +441,65 @@
     </LinearLayout>
 
 </LinearLayout>
+
+<!-- Non-blocking Smart AI Cursor overlay above all browser bars, tabs, and WebView -->
+<FrameLayout
+    android:id="@+id/llBrowserAiCursorWrap"
+    android:layout_width="52dp"
+    android:layout_height="52dp"
+    android:clickable="false"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:elevation="64dp"
+    android:focusable="false"
+    android:importantForAccessibility="noHideDescendants"
+    android:layoutDirection="ltr"
+    android:visibility="gone">
+
+    <View
+        android:id="@+id/viewBrowserAiRipple"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="center"
+        android:alpha="0"
+        android:background="@drawable/bg_smart_ripple" />
+
+    <View
+        android:id="@+id/viewBrowserAiReticle"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_smart_reticle" />
+
+    <ImageView
+        android:id="@+id/viewBrowserAiCursor"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_gravity="top|left"
+        android:layout_marginLeft="21.5dp"
+        android:layout_marginTop="22.5dp"
+        android:contentDescription="مؤشر AI Auto"
+        android:src="@drawable/ic_smart_cursor" />
+</FrameLayout>
+
+<TextView
+    android:id="@+id/tvBrowserAiCursorLabel"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_smart_cursor_label"
+    android:clickable="false"
+    android:elevation="64dp"
+    android:ellipsize="end"
+    android:focusable="false"
+    android:importantForAccessibility="no"
+    android:maxLines="1"
+    android:maxWidth="240dp"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="6dp"
+    android:text="تحديد الهدف · AI Auto"
+    android:textColor="#F4F4F5"
+    android:textDirection="rtl"
+    android:textSize="11sp"
+    android:textStyle="bold"
+    android:visibility="gone" />
+</FrameLayout>

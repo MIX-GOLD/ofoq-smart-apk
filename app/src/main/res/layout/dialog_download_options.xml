@@ -639,9 +639,12 @@
     android:layout_width="52dp"
     android:layout_height="52dp"
     android:clickable="false"
-    android:elevation="32dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:elevation="64dp"
     android:focusable="false"
     android:importantForAccessibility="noHideDescendants"
+    android:layoutDirection="ltr"
     android:visibility="gone">
 
     <View
@@ -663,7 +666,9 @@
         android:id="@+id/viewOptionsAiCursor"
         android:layout_width="26dp"
         android:layout_height="26dp"
-        android:layout_gravity="center"
+        android:layout_gravity="top|left"
+        android:layout_marginLeft="21.5dp"
+        android:layout_marginTop="22.5dp"
         android:contentDescription="مؤشر AI Auto"
         android:src="@drawable/ic_smart_cursor" />
 </FrameLayout>
@@ -674,7 +679,7 @@
     android:layout_height="wrap_content"
     android:background="@drawable/bg_smart_cursor_label"
     android:clickable="false"
-    android:elevation="32dp"
+    android:elevation="64dp"
     android:ellipsize="end"
     android:focusable="false"
     android:importantForAccessibility="no"
